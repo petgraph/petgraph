@@ -25,7 +25,7 @@ pub type DiMatrixGraph<N, E, Null = Option<E>> = MatrixGraph<N, E, Directed, Nul
 pub struct DiMatrixEdgeId {
     pub source: MatrixGraphNodeId,
     pub target: MatrixGraphNodeId,
-    _private: PhantomData<()>,
+    _private: (),
 }
 
 impl DiMatrixEdgeId {
@@ -34,7 +34,7 @@ impl DiMatrixEdgeId {
         Self {
             source,
             target,
-            _private: PhantomData::<()>,
+            _private: (),
         }
     }
 }
