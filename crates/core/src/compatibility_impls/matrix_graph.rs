@@ -962,6 +962,7 @@ mod __private {
 }
 
 #[cfg(test)]
+#[cfg(feature = "test-utils")]
 mod test {
     use petgraph_old::matrix_graph::MatrixGraph;
 

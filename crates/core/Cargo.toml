@@ -13,13 +13,14 @@ publish = false
 fixedbitset = { workspace = true }
 foldhash    = { workspace = true, optional = true }
 hashbrown   = { workspace = true, optional = true }
-petgraph-old = { workspace = true, features = ["graphmap", "matrix_graph", "stable_graph"] }
+petgraph-old = { workspace = true, optional = true, features = ["graphmap", "matrix_graph", "stable_graph"] }
 
 [features]
-default   = ["std"]
-std       = ["alloc"]
-alloc     = []
-hashbrown = ["dep:hashbrown"]
+default                    = ["std"]
+std                        = ["alloc"]
+alloc                      = []
+hashbrown                  = ["dep:hashbrown"]
+petgraph_0_8_compatibility = ["alloc", "dep:petgraph-old"]
 
 # For testing
 test-utils = ["dep:foldhash", "hashbrown", "alloc"]

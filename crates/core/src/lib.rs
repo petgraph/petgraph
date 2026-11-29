@@ -7,7 +7,7 @@ extern crate std;
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
-#[cfg(feature = "alloc")]
+#[cfg(feature = "petgraph_0_8_compatibility")]
 pub mod compatibility_impls;
 pub mod edge;
 pub mod graph;

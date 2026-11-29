@@ -732,6 +732,7 @@ where
 }
 
 #[cfg(test)]
+#[cfg(feature = "test-utils")]
 mod test {
 
     use super::{Directed, OldGraph, Undirected};
