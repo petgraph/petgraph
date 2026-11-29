@@ -294,7 +294,10 @@ impl<N: NodeTraitBounds, E, S: BuildHasher> DirectedGraph for GraphMap<N, E, Dir
     #[inline]
     fn incident_edges(&self, node: Self::NodeId) -> impl Iterator<Item = EdgeRef<'_, Self>> {
         self.edges_directed(node, Direction::Incoming)
-            .chain(self.edges_directed(node, Direction::Outgoing))
+            .chain(
+                self.edges_directed(node, Direction::Outgoing)
+                    .filter(move |(_, target, _)| *target != node),
+            )
             .map(|(source, target, data)| EdgeRef::<'_, Self> {
                 id: DirGraphMapEdgeId::new(source, target),
                 source,
@@ -335,6 +338,7 @@ impl<N: NodeTraitBounds, E, S: BuildHasher> DirectedGraph for GraphMap<N, E, Dir
             .map(|(source, _target, _data)| source)
             .chain(
                 self.edges_directed(node, Direction::Outgoing)
+                    .filter(move |(_, target, _)| *target != node)
                     .map(|(_source, target, _data)| target),
             )
     }
@@ -393,8 +397,12 @@ impl<N: NodeTraitBounds, E, S: BuildHasher> DirectedGraph for GraphMap<N, E, Dir
         lhs: Self::NodeId,
         rhs: Self::NodeId,
     ) -> impl Iterator<Item = EdgeRef<'_, Self>> {
-        self.edges_between(lhs, rhs)
-            .chain(self.edges_between(rhs, lhs))
+        self.edges_between(lhs, rhs).chain(
+            (lhs != rhs)
+                .then(|| self.edges_between(rhs, lhs))
+                .into_iter()
+                .flatten(),
+        )
     }
 
     /// Mutable iterator over all edges connecting lhs and rhs, regardless of direction.
@@ -660,7 +668,7 @@ impl<N: NodeTraitBounds, E, S: BuildHasher> UndirectedGraph for GraphMap<N, E, U
     // Degree
     #[inline]
     fn degree(&self, node: Self::NodeId) -> usize {
-        self.neighbors(node).count()
+        self.neighbors(node).count() + usize::from(Self::contains_edge(self, node, node))
     }
 
     // Incidence
