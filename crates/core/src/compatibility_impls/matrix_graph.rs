@@ -4,30 +4,20 @@ use core::{
     hash::BuildHasher,
 };
 
-#[cfg(feature = "hashbrown")]
 use fixedbitset::FixedBitSet;
-#[cfg(feature = "hashbrown")]
-use hashbrown::HashMap;
-#[cfg(feature = "hashbrown")]
-use petgraph_old::visit::NodeIndexable;
 use petgraph_old::{
     Directed, Direction, EdgeType, Undirected,
     csr::IndexType,
     matrix_graph::{MatrixError, MatrixGraph, NodeIndex, Nullable},
-    visit::IntoNodeReferences,
+    visit::{IntoNodeReferences, NodeIndexable},
 };
 
 use self::__private::CommonMatrixGraph;
-#[cfg(feature = "hashbrown")]
-use crate::graph::storable::{
-    StorableGraph,
-    containers::{DefaultHashMapHashbrown, DefaultVec},
-};
 use crate::{
     edge::{EdgeMut, EdgeRef},
     graph::{
         Cardinality, DensityHint, DirectedGraph, EditableGraph, Graph as NewGraph, UndirectedGraph,
-        storable::{DataContainer, VisitContainer},
+        storable::{DataContainer, StorableGraph, VisitContainer, containers::DefaultVec},
     },
     id::Id,
     node::{NodeMut, NodeRef},
@@ -923,23 +913,71 @@ impl<Data: Clone> MatrixDefaultVec<Data> {
     }
 }
 
+// Copied from petgraph_old
+#[inline]
+fn to_flat_square_matrix_position(row: usize, column: usize, width: usize) -> usize {
+    row * width + column
+}
+
+// Copied from petgraph_old
+#[inline]
+fn to_lower_triangular_matrix_position(row: usize, column: usize) -> usize {
+    (row * (row + 1)) / 2 + column
+}
+
 impl<Ix: IndexType, Data: Clone> DataContainer<DirMatrixGraphEdgeId<Ix>, Data>
     for MatrixDefaultVec<Data>
 {
     fn get(&self, id: DirMatrixGraphEdgeId<Ix>) -> &Data {
-        &self.vec[id.source.index() * self.node_bound + id.target.index()]
+        &self.vec
+            [to_flat_square_matrix_position(id.source.index(), id.target.index(), self.node_bound)]
     }
 
     fn get_mut(&mut self, id: DirMatrixGraphEdgeId<Ix>) -> &mut Data {
-        &mut self.vec[id.source.index() * self.node_bound + id.target.index()]
+        &mut self.vec
+            [to_flat_square_matrix_position(id.source.index(), id.target.index(), self.node_bound)]
     }
 
     fn insert(&mut self, id: DirMatrixGraphEdgeId<Ix>, data: Data) {
-        self.vec[id.source.index() * self.node_bound + id.target.index()] = data;
+        self.vec[to_flat_square_matrix_position(
+            id.source.index(),
+            id.target.index(),
+            self.node_bound,
+        )] = data;
     }
 
     fn remove(&mut self, id: DirMatrixGraphEdgeId<Ix>) {
-        self.vec[id.source.index() * self.node_bound + id.target.index()] = self.default.clone();
+        self.vec[to_flat_square_matrix_position(
+            id.source.index(),
+            id.target.index(),
+            self.node_bound,
+        )] = self.default.clone();
+    }
+
+    fn clear(&mut self) {
+        self.vec.fill(self.default.clone());
+    }
+}
+
+impl<Ix: IndexType, Data: Clone> DataContainer<UnMatrixGraphEdgeId<Ix>, Data>
+    for MatrixDefaultVec<Data>
+{
+    fn get(&self, id: UnMatrixGraphEdgeId<Ix>) -> &Data {
+        &self.vec[to_lower_triangular_matrix_position(id.target().index(), id.source().index())]
+    }
+
+    fn get_mut(&mut self, id: UnMatrixGraphEdgeId<Ix>) -> &mut Data {
+        &mut self.vec[to_lower_triangular_matrix_position(id.target().index(), id.source().index())]
+    }
+
+    fn insert(&mut self, id: UnMatrixGraphEdgeId<Ix>, data: Data) {
+        self.vec[to_lower_triangular_matrix_position(id.target().index(), id.source().index())] =
+            data;
+    }
+
+    fn remove(&mut self, id: UnMatrixGraphEdgeId<Ix>) {
+        self.vec[to_lower_triangular_matrix_position(id.target().index(), id.source().index())] =
+            self.default.clone();
     }
 
     fn clear(&mut self) {
@@ -954,18 +992,54 @@ pub struct MatrixFixedBitSet {
 
 impl<Ix: IndexType> VisitContainer<DirMatrixGraphEdgeId<Ix>> for MatrixFixedBitSet {
     fn mark_visited(&mut self, id: DirMatrixGraphEdgeId<Ix>) {
-        self.bitset
-            .insert(id.source.index() * self.node_bound + id.target.index());
+        self.bitset.insert(to_flat_square_matrix_position(
+            id.source.index(),
+            id.target.index(),
+            self.node_bound,
+        ));
     }
 
     fn mark_unvisited(&mut self, id: DirMatrixGraphEdgeId<Ix>) {
-        self.bitset
-            .remove(id.source.index() * self.node_bound + id.target.index());
+        self.bitset.remove(to_flat_square_matrix_position(
+            id.source.index(),
+            id.target.index(),
+            self.node_bound,
+        ));
     }
 
     fn is_visited(&self, id: DirMatrixGraphEdgeId<Ix>) -> bool {
-        self.bitset
-            .contains(id.source.index() * self.node_bound + id.target.index())
+        self.bitset.contains(to_flat_square_matrix_position(
+            id.source.index(),
+            id.target.index(),
+            self.node_bound,
+        ))
+    }
+
+    fn clear(&mut self) {
+        self.bitset.clear();
+    }
+}
+
+impl<Ix: IndexType> VisitContainer<UnMatrixGraphEdgeId<Ix>> for MatrixFixedBitSet {
+    fn mark_visited(&mut self, id: UnMatrixGraphEdgeId<Ix>) {
+        self.bitset.insert(to_lower_triangular_matrix_position(
+            id.target.index(),
+            id.source.index(),
+        ));
+    }
+
+    fn mark_unvisited(&mut self, id: UnMatrixGraphEdgeId<Ix>) {
+        self.bitset.remove(to_lower_triangular_matrix_position(
+            id.target.index(),
+            id.source.index(),
+        ));
+    }
+
+    fn is_visited(&self, id: UnMatrixGraphEdgeId<Ix>) -> bool {
+        self.bitset.contains(to_lower_triangular_matrix_position(
+            id.target.index(),
+            id.source.index(),
+        ))
     }
 
     fn clear(&mut self) {
@@ -974,6 +1048,48 @@ impl<Ix: IndexType> VisitContainer<DirMatrixGraphEdgeId<Ix>> for MatrixFixedBitS
 }
 
 impl<N, E, S, Null, Ix> StorableGraph for MatrixGraph<N, E, S, Directed, Null, Ix>
+where
+    S: BuildHasher + Default,
+    Null: Nullable<Wrapped = E>,
+    Ix: IndexType + Display,
+{
+    // Change this to a more efficient container once the port_matrix_graph PR lands
+    type EdgeDataContainer<Data: Clone> = MatrixDefaultVec<Data>;
+    type EdgeVisitContainer = MatrixFixedBitSet;
+    type NodeDataContainer<Data: Clone> = DefaultVec<Data>;
+    type NodeVisitContainer = FixedBitSet;
+
+    fn node_visit_container(&self) -> Self::NodeVisitContainer {
+        FixedBitSet::with_capacity(self.node_bound())
+    }
+
+    fn node_data_container<Data: Clone>(
+        &self,
+        default_value: Data,
+    ) -> Self::NodeDataContainer<Data> {
+        DefaultVec::new_with_capacity(default_value, self.node_bound())
+    }
+
+    fn edge_visit_container(&self) -> Self::EdgeVisitContainer {
+        MatrixFixedBitSet {
+            bitset: FixedBitSet::with_capacity(self.node_bound() * self.node_bound()),
+            node_bound: self.node_bound(),
+        }
+    }
+
+    fn edge_data_container<Data: Clone>(
+        &self,
+        default_value: Data,
+    ) -> Self::EdgeDataContainer<Data> {
+        MatrixDefaultVec::new_with_capacity(
+            default_value,
+            self.node_bound(),
+            self.node_bound() * self.node_bound(),
+        )
+    }
+}
+
+impl<N, E, S, Null, Ix> StorableGraph for MatrixGraph<N, E, S, Undirected, Null, Ix>
 where
     S: BuildHasher + Default,
     Null: Nullable<Wrapped = E>,
@@ -1049,7 +1165,7 @@ mod test {
 
     mod directed {
         use super::*;
-        use crate::test_directed_storable_graph;
+        use crate::{test_directed_storable_graph, test_directed_storable_graph_self_loops};
 
         test_directed_graph!(MatrixGraph::<(), (), foldhash::fast::RandomState, Directed>::new,);
         test_directed_graph_self_loops!(
@@ -1066,10 +1182,14 @@ mod test {
         test_directed_storable_graph!(
             MatrixGraph::<(), (), foldhash::fast::RandomState, Directed>::new,
         );
+        test_directed_storable_graph_self_loops!(
+            MatrixGraph::<(), (), foldhash::fast::RandomState, Directed>::new,
+        );
     }
 
     mod undirected {
         use super::*;
+        use crate::{test_undirected_storable_graph, test_undirected_storable_graph_self_loops};
 
         test_undirected_graph!(
             MatrixGraph::<(), (), foldhash::fast::RandomState, Undirected>::new_undirected,
@@ -1081,6 +1201,13 @@ mod test {
             MatrixGraph::<(), (), foldhash::fast::RandomState, Undirected>::new_undirected,
         );
         test_undirected_editable_graph_self_loops!(
+            MatrixGraph::<(), (), foldhash::fast::RandomState, Undirected>::new_undirected,
+        );
+
+        test_undirected_storable_graph!(
+            MatrixGraph::<(), (), foldhash::fast::RandomState, Undirected>::new_undirected,
+        );
+        test_undirected_storable_graph_self_loops!(
             MatrixGraph::<(), (), foldhash::fast::RandomState, Undirected>::new_undirected,
         );
     }
