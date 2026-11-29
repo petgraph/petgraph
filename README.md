@@ -141,11 +141,11 @@ terms.
 
 [build-status]: https://github.com/petgraph/petgraph/actions/workflows/ci.yml/badge.svg
 
-[changelog]: https://raw.githubusercontent.com/petgraph/petgraph/0.8/CHANGELOG.md
+[changelog]: https://github.com/petgraph/petgraph/blob/0.8/CHANGELOG.md
 
 [ci-url]: https://github.com/petgraph/petgraph/actions/workflows/ci.yml
 
-[contributing]: https://raw.githubusercontent.com/petgraph/petgraph/0.8/CONTRIBUTING.md
+[contributing]: https://github.com/petgraph/petgraph/blob/0.8/CONTRIBUTING.md
 
 [crates-badge]: https://img.shields.io/crates/v/petgraph.svg
 
