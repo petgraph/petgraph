@@ -1,10 +1,13 @@
+use alloc::{vec, vec::Vec};
 use core::{
     fmt::{self, Debug, Display},
     hash::BuildHasher,
 };
 
 #[cfg(feature = "hashbrown")]
-use hashbrown::{HashMap, HashSet};
+use fixedbitset::FixedBitSet;
+#[cfg(feature = "hashbrown")]
+use hashbrown::HashMap;
 #[cfg(feature = "hashbrown")]
 use petgraph_old::visit::NodeIndexable;
 use petgraph_old::{
@@ -24,6 +27,7 @@ use crate::{
     edge::{EdgeMut, EdgeRef},
     graph::{
         Cardinality, DensityHint, DirectedGraph, EditableGraph, Graph as NewGraph, UndirectedGraph,
+        storable::{DataContainer, VisitContainer},
     },
     id::Id,
     node::{NodeMut, NodeRef},
@@ -903,7 +907,72 @@ where
     }
 }
 
-#[cfg(feature = "hashbrown")]
+pub struct MatrixDefaultVec<Data> {
+    vec: Vec<Data>,
+    default: Data,
+    node_bound: usize,
+}
+
+impl<Data: Clone> MatrixDefaultVec<Data> {
+    pub fn new_with_capacity(default: Data, node_bound: usize, capacity: usize) -> Self {
+        Self {
+            vec: vec![default.clone(); capacity],
+            default,
+            node_bound,
+        }
+    }
+}
+
+impl<Ix: IndexType, Data: Clone> DataContainer<DirMatrixGraphEdgeId<Ix>, Data>
+    for MatrixDefaultVec<Data>
+{
+    fn get(&self, id: DirMatrixGraphEdgeId<Ix>) -> &Data {
+        &self.vec[id.source.index() * self.node_bound + id.target.index()]
+    }
+
+    fn get_mut(&mut self, id: DirMatrixGraphEdgeId<Ix>) -> &mut Data {
+        &mut self.vec[id.source.index() * self.node_bound + id.target.index()]
+    }
+
+    fn insert(&mut self, id: DirMatrixGraphEdgeId<Ix>, data: Data) {
+        self.vec[id.source.index() * self.node_bound + id.target.index()] = data;
+    }
+
+    fn remove(&mut self, id: DirMatrixGraphEdgeId<Ix>) {
+        self.vec[id.source.index() * self.node_bound + id.target.index()] = self.default.clone();
+    }
+
+    fn clear(&mut self) {
+        self.vec.fill(self.default.clone());
+    }
+}
+
+pub struct MatrixFixedBitSet {
+    bitset: FixedBitSet,
+    node_bound: usize,
+}
+
+impl<Ix: IndexType> VisitContainer<DirMatrixGraphEdgeId<Ix>> for MatrixFixedBitSet {
+    fn mark_visited(&mut self, id: DirMatrixGraphEdgeId<Ix>) {
+        self.bitset
+            .insert(id.source.index() * self.node_bound + id.target.index());
+    }
+
+    fn mark_unvisited(&mut self, id: DirMatrixGraphEdgeId<Ix>) {
+        self.bitset
+            .remove(id.source.index() * self.node_bound + id.target.index());
+    }
+
+    fn is_visited(&self, id: DirMatrixGraphEdgeId<Ix>) -> bool {
+        self.bitset
+            .contains(id.source.index() * self.node_bound + id.target.index())
+    }
+
+    fn clear(&mut self) {
+        self.bitset.clear();
+    }
+}
+
 impl<N, E, S, Null, Ix> StorableGraph for MatrixGraph<N, E, S, Directed, Null, Ix>
 where
     S: BuildHasher + Default,
@@ -911,13 +980,13 @@ where
     Ix: IndexType + Display,
 {
     // Change this to a more efficient container once the port_matrix_graph PR lands
-    type EdgeDataContainer<Data: Clone> = DefaultHashMapHashbrown<Self::EdgeId, Data, S>;
-    type EdgeVisitContainer = HashSet<Self::EdgeId, S>;
+    type EdgeDataContainer<Data: Clone> = MatrixDefaultVec<Data>;
+    type EdgeVisitContainer = MatrixFixedBitSet;
     type NodeDataContainer<Data: Clone> = DefaultVec<Data>;
-    type NodeVisitContainer = HashSet<NodeIndex<Ix>, S>;
+    type NodeVisitContainer = FixedBitSet;
 
     fn node_visit_container(&self) -> Self::NodeVisitContainer {
-        HashSet::default()
+        FixedBitSet::with_capacity(self.node_bound())
     }
 
     fn node_data_container<Data: Clone>(
@@ -928,17 +997,21 @@ where
     }
 
     fn edge_visit_container(&self) -> Self::EdgeVisitContainer {
-        HashSet::default()
+        MatrixFixedBitSet {
+            bitset: FixedBitSet::with_capacity(self.node_bound() * self.node_bound()),
+            node_bound: self.node_bound(),
+        }
     }
 
     fn edge_data_container<Data: Clone>(
         &self,
         default_value: Data,
     ) -> Self::EdgeDataContainer<Data> {
-        DefaultHashMapHashbrown {
-            map: HashMap::default(),
-            default: default_value,
-        }
+        MatrixDefaultVec::new_with_capacity(
+            default_value,
+            self.node_bound(),
+            self.node_bound() * self.node_bound(),
+        )
     }
 }
 
@@ -976,6 +1049,7 @@ mod test {
 
     mod directed {
         use super::*;
+        use crate::test_directed_storable_graph;
 
         test_directed_graph!(MatrixGraph::<(), (), foldhash::fast::RandomState, Directed>::new,);
         test_directed_graph_self_loops!(
@@ -986,6 +1060,10 @@ mod test {
             MatrixGraph::<(), (), foldhash::fast::RandomState, Directed>::new,
         );
         test_directed_editable_graph_self_loops!(
+            MatrixGraph::<(), (), foldhash::fast::RandomState, Directed>::new,
+        );
+
+        test_directed_storable_graph!(
             MatrixGraph::<(), (), foldhash::fast::RandomState, Directed>::new,
         );
     }
