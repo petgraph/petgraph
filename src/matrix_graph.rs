@@ -445,11 +445,8 @@ impl<N, E, S: BuildHasher, Ty: EdgeType, Null: Nullable<Wrapped = E>, Ix: IndexT
 
     /// Update the edge from `a` to `b` without checking that the nodes exist.
     ///
-    /// The adjacency matrix is extended as needed, so this can store an edge
-    /// for node indices that are not live nodes of the graph. Only callers
-    /// that have already validated the endpoints, or that intentionally
-    /// extend the graph to match the edge (like `add_or_update_edge`), may
-    /// use this.
+    /// The adjacency matrix is extended as needed, so this could store an edge
+    /// for node indices that are not live nodes of the graph.
     fn update_edge_unchecked(
         &mut self,
         a: NodeIndex<Ix>,
@@ -517,9 +514,6 @@ impl<N, E, S: BuildHasher, Ty: EdgeType, Null: Nullable<Wrapped = E>, Ix: IndexT
         b: NodeIndex<Ix>,
         weight: E,
     ) -> Result<Option<E>, MatrixError> {
-        // Unlike `try_update_edge`, this method intentionally extends the
-        // adjacency matrix to match the edge, even for node indices that
-        // have not been added as nodes yet (see `test_add_or_update_edge`).
         self.extend_capacity_for_edge(a, b);
         Ok(self.update_edge_unchecked(a, b, weight))
     }
