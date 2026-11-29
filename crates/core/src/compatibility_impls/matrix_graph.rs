@@ -914,14 +914,13 @@ impl<Data: Clone> MatrixDefaultVec<Data> {
 }
 
 // Copied from petgraph_old
-#[inline]
-fn to_flat_square_matrix_position(row: usize, column: usize, width: usize) -> usize {
+const fn to_flat_square_matrix_position(row: usize, column: usize, width: usize) -> usize {
     row * width + column
 }
 
 // Copied from petgraph_old
 #[inline]
-fn to_lower_triangular_matrix_position(row: usize, column: usize) -> usize {
+const fn to_lower_triangular_matrix_position(row: usize, column: usize) -> usize {
     (row * (row + 1)) / 2 + column
 }
 
