@@ -83,9 +83,9 @@ impl<T> Nullable for Option<T> {
 }
 
 /// `NotZero` is used to optimize the memory usage of edge weights `E` in a
-/// [`MatrixGraph`](struct.MatrixGraph.html), replacing the default `Option<E>` sentinel.
+/// [`MatrixGraph`], replacing the default `Option<E>` sentinel.
 ///
-/// Pre-requisite: edge weight should implement [`Zero`](trait.Zero.html).
+/// Pre-requisite: edge weight should implement [`Zero`].
 ///
 /// Note that if you're already using the standard non-zero types (such as `NonZeroU32`), you don't
 /// have to use this wrapper and can leave the default `Null` type argument.
@@ -142,10 +142,10 @@ impl<T: Zero> From<NotZero<T>> for Option<T> {
     }
 }
 
-/// Base trait for types that can be wrapped in a [`NotZero`](struct.NotZero.html).
+/// Base trait for types that can be wrapped in a [`NotZero`].
 ///
 /// Implementors must provide a singleton object that will be used to mark empty edges in a
-/// [`MatrixGraph`](struct.MatrixGraph.html).
+/// [`MatrixGraph`].
 ///
 /// Note that this trait is already implemented for the base numeric types.
 pub trait Zero {
@@ -439,6 +439,20 @@ impl<N, E, S: BuildHasher, Ty: EdgeType, Null: Nullable<Wrapped = E>, Ix: IndexT
     /// **Panics** if any of the nodes don't exist.
     #[track_caller]
     pub fn update_edge(&mut self, a: NodeIndex<Ix>, b: NodeIndex<Ix>, weight: E) -> Option<E> {
+        self.assert_nodes_exist(a, b).unwrap();
+        self.update_edge_unchecked(a, b, weight)
+    }
+
+    /// Update the edge from `a` to `b` without checking that the nodes exist.
+    ///
+    /// The adjacency matrix is extended as needed, so this could store an edge
+    /// for node indices that are not live nodes of the graph.
+    fn update_edge_unchecked(
+        &mut self,
+        a: NodeIndex<Ix>,
+        b: NodeIndex<Ix>,
+        weight: E,
+    ) -> Option<E> {
         self.extend_capacity_for_edge(a, b);
         let p = self.to_edge_position_unchecked(a, b);
         let old_weight = mem::replace(&mut self.node_adjacencies[p], Null::new(weight));
@@ -463,8 +477,8 @@ impl<N, E, S: BuildHasher, Ty: EdgeType, Null: Nullable<Wrapped = E>, Ix: IndexT
         b: NodeIndex<Ix>,
         weight: E,
     ) -> Result<Option<E>, MatrixError> {
-        self.assert_node_bounds(a, b)?;
-        Ok(self.update_edge(a, b, weight))
+        self.assert_nodes_exist(a, b)?;
+        Ok(self.update_edge_unchecked(a, b, weight))
     }
 
     /// Add an edge from `a` to `b` to the graph, with its associated
@@ -500,8 +514,13 @@ impl<N, E, S: BuildHasher, Ty: EdgeType, Null: Nullable<Wrapped = E>, Ix: IndexT
         b: NodeIndex<Ix>,
         weight: E,
     ) -> Result<Option<E>, MatrixError> {
+        // Unlike `(try_)update_edge`, this method extends the
+        // adjacency matrix to match the edge, even for node indices that
+        // have not been added as nodes yet (see `test_add_or_update_edge`).
+        // It is unclear why this is the case, but since this is part of the tests, it is kept
+        // as legacy compatibility.
         self.extend_capacity_for_edge(a, b);
-        self.try_update_edge(a, b, weight)
+        Ok(self.update_edge_unchecked(a, b, weight))
     }
 
     /// Remove the edge from `a` to `b` to the graph.
@@ -746,10 +765,10 @@ impl<N, E, S: BuildHasher, Ty: EdgeType, Null: Nullable<Wrapped = E>, Ix: IndexT
         }
     }
 
-    fn assert_node_bounds(&self, a: NodeIndex<Ix>, b: NodeIndex<Ix>) -> Result<(), MatrixError> {
-        if a.index() >= self.node_capacity {
+    fn assert_nodes_exist(&self, a: NodeIndex<Ix>, b: NodeIndex<Ix>) -> Result<(), MatrixError> {
+        if !self.has_node(a) {
             Err(MatrixError::NodeMissed(a.index()))
-        } else if b.index() >= self.node_capacity {
+        } else if !self.has_node(b) {
             Err(MatrixError::NodeMissed(b.index()))
         } else {
             Ok(())
@@ -803,10 +822,9 @@ impl<N, E, S: BuildHasher, Null: Nullable<Wrapped = E>, Ix: IndexType>
 
 /// Iterator over the node identifiers of a graph.
 ///
-/// Created from a call to [`.node_identifiers()`][1] on a [`MatrixGraph`][2].
+/// Created from a call to [`.node_identifiers()`][1] on a [`MatrixGraph`].
 ///
 /// [1]: ../visit/trait.IntoNodeIdentifiers.html#tymethod.node_identifiers
-/// [2]: struct.MatrixGraph.html
 #[derive(Debug, Clone)]
 pub struct NodeIdentifiers<
     'a,
@@ -840,10 +858,9 @@ impl<Ix: IndexType, S: BuildHasher> Iterator for NodeIdentifiers<'_, Ix, S> {
 
 /// Iterator over all nodes of a graph.
 ///
-/// Created from a call to [`.node_references()`][1] on a [`MatrixGraph`][2].
+/// Created from a call to [`.node_references()`][1] on a [`MatrixGraph`].
 ///
 /// [1]: ../visit/trait.IntoNodeReferences.html#tymethod.node_references
-/// [2]: struct.MatrixGraph.html
 #[derive(Debug, Clone)]
 pub struct NodeReferences<
     'a,
@@ -882,10 +899,9 @@ impl<'a, N: 'a, Ix: IndexType, S: BuildHasher> Iterator for NodeReferences<'a, N
 
 /// Iterator over all edges of a graph.
 ///
-/// Created from a call to [`.edge_references()`][1] on a [`MatrixGraph`][2].
+/// Created from a call to [`.edge_references()`][1] on a [`MatrixGraph`].
 ///
 /// [1]: ../visit/trait.IntoEdgeReferences.html#tymethod.edge_references
-/// [2]: struct.MatrixGraph.html
 #[derive(Debug, Clone)]
 pub struct EdgeReferences<'a, Ty: EdgeType, Null: 'a + Nullable, Ix> {
     row: usize,
@@ -1371,7 +1387,7 @@ fn extend_flat_square_matrix<T: Default>(
             }
         } else {
             for i in (0..old_node_capacity).rev() {
-                node_adjacencies.as_mut_slice().swap(pos + i, new_pos + i);
+                node_adjacencies.swap(pos + i, new_pos + i);
             }
         }
     }
@@ -2501,6 +2517,66 @@ mod tests {
             g.try_update_edge(10.into(), 20.into(), 5),
             Err(MatrixError::NodeMissed(10))
         );
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_update_edge_with_removed_node() {
+        // From https://github.com/petgraph/petgraph/issues/979
+        let mut g = UnMatrix::<(), i32>::new_undirected();
+        let a = g.add_node(());
+        let b = g.add_node(());
+        g.remove_node(a);
+        g.update_edge(a, b, 7);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_update_edge_with_never_inserted_node() {
+        // From https://github.com/petgraph/petgraph/issues/979
+        let mut g = UnMatrix::<(), i32>::new_undirected();
+        g.update_edge(node_index(10), node_index(20), 7);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_add_edge_with_removed_node() {
+        let mut g = MatrixGraph::<(), i32>::new();
+        let a = g.add_node(());
+        let b = g.add_node(());
+        g.remove_node(a);
+        g.add_edge(a, b, 7);
+    }
+
+    #[test]
+    fn test_try_update_edge_with_removed_node() {
+        let mut g = MatrixGraph::<(), i32>::new();
+        let a = g.add_node(());
+        let b = g.add_node(());
+        let c = g.add_node(());
+        // Grow the adjacency matrix past `a` before removing it, so that a
+        // capacity-based check would not reject the removed node.
+        g.add_edge(a, b, 1);
+        g.remove_node(a);
+        assert_eq!(
+            g.try_update_edge(a, c, 7),
+            Err(MatrixError::NodeMissed(a.index()))
+        );
+        assert_eq!(g.edge_count(), 0);
+    }
+
+    #[test]
+    fn test_try_update_edge_with_live_nodes_before_any_edge() {
+        // The adjacency matrix has not been extended by any edge yet, but
+        // both nodes exist, so updating the edge between them must succeed.
+        let mut g = MatrixGraph::<(), i32>::new();
+        let a = g.add_node(());
+        let b = g.add_node(());
+        let c = g.add_node(());
+        assert_eq!(g.try_update_edge(a, c, 7), Ok(None));
+        assert!(g.has_edge(a, c));
+        assert!(g.has_node(b));
+        assert_eq!(g.edge_count(), 1);
     }
 
     #[test]

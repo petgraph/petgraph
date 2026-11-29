@@ -37,8 +37,12 @@ clippy:
 # Runs all linting checks that are run in CI
 lint: fmt clippy
 
+# Runs all docs checks that are run in CI
+docs: 
+    cargo doc --no-deps --all-features
+
 # Runs all tests and linting that are run in CI
-ci: fmt clippy test
+ci: fmt clippy docs test
 
 # Checks if no-std is working same as in CI. Requires the wasm32v1-none target to be installed
 check-no-std:
