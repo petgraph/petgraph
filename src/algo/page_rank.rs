@@ -1,10 +1,10 @@
 use alloc::{vec, vec::Vec};
 
-use super::UnitMeasure;
-use crate::visit::{EdgeRef, IntoEdges, NodeCount, NodeIndexable};
-
 #[cfg(feature = "rayon")]
 use rayon::prelude::*;
+
+use super::UnitMeasure;
+use crate::visit::{EdgeRef, IntoEdges, NodeCount, NodeIndexable};
 
 /// Page Rank algorithm.
 ///
@@ -22,17 +22,17 @@ use rayon::prelude::*;
 /// The damping factor should be a measure (like `f32` or `f64`) between 0 and 1 (0 and 1 included). Otherwise, it panics.
 ///
 /// # Complexity
-/// * Time complexity: **O(n|V|²|E|)**.
+/// * Time complexity: **O(n(|V| + |E|))**.
 /// * Auxiliary space: **O(|V| + |E|)**.
 ///
-/// where **n** is the number of iterations, **|V|** the number of vertices (i.e nodes) and **|E|** the number of edges.
+/// where **n** is the number of iterations, **|V|** the number of vertices (i.e nodes) and **|E|**
+/// the number of edges.
 ///
 /// [pr]: https://en.wikipedia.org/wiki/PageRank
 ///
 /// # Example
 /// ```rust
-/// use petgraph::Graph;
-/// use petgraph::algo::page_rank;
+/// use petgraph::{Graph, algo::page_rank};
 /// let mut g: Graph<(), usize> = Graph::new();
 /// assert_eq!(page_rank(&g, 0.5_f64, 1), vec![]); // empty graphs have no node ranks.
 /// let a = g.add_node(());
@@ -56,8 +56,10 @@ use rayon::prelude::*;
 /// let damping_factor = 0.7_f32;
 /// let number_iterations = 10;
 /// let output_ranks = page_rank(&g, damping_factor, number_iterations);
-/// let expected_ranks = vec![0.14685437, 0.20267677, 0.22389607, 0.27971846, 0.14685437];
-/// assert_eq!(expected_ranks, output_ranks);
+/// let expected_ranks = vec![0.15048909, 0.20316027, 0.22159518, 0.27426637, 0.15048909];
+/// for (got, want) in output_ranks.iter().zip(&expected_ranks) {
+///     assert!((got - want).abs() < 1e-6);
+/// }
 /// ```
 #[track_caller]
 pub fn page_rank<G, D>(graph: G, damping_factor: D, nb_iter: usize) -> Vec<D>
@@ -74,62 +76,55 @@ where
         "Damping factor should be between 0 et 1."
     );
     let nb = D::from_usize(node_count);
-    let mut ranks = vec![D::one() / nb; node_count];
-    let nodeix = |i| graph.from_index(i);
-    let out_degrees: Vec<D> = (0..node_count)
-        .map(|i| graph.edges(nodeix(i)).map(|_| D::one()).sum::<D>())
-        .collect();
+
+    // Incoming adjacency lists, built in one pass over the edges.
+    let mut incoming: Vec<Vec<usize>> = alloc::vec![alloc::vec::Vec::new(); node_count];
+    let mut out_degrees = alloc::vec![D::zero(); node_count];
+    for edge in graph.edge_references() {
+        let source = graph.to_index(edge.source());
+        let target = graph.to_index(edge.target());
+        incoming[target].push(source);
+        out_degrees[source] = out_degrees[source] + D::one();
+    }
+
+    let mut ranks = alloc::vec![D::one() / nb; node_count];
+    let teleport = (D::one() - damping_factor) / nb;
 
     for _ in 0..nb_iter {
-        let pi = (0..node_count)
-            .enumerate()
-            .map(|(v, _)| {
-                ranks
-                    .iter()
-                    .enumerate()
-                    .map(|(w, r)| {
-                        let mut w_out_edges = graph.edges(nodeix(w));
-                        if w_out_edges.any(|e| e.target() == nodeix(v)) {
-                            damping_factor * *r / out_degrees[w]
-                        } else if out_degrees[w] == D::zero() {
-                            damping_factor * *r / nb // stochastic matrix condition
-                        } else {
-                            (D::one() - damping_factor) * *r / nb // random jumps
-                        }
-                    })
-                    .sum::<D>()
-            })
-            .collect::<Vec<D>>();
-        let sum = pi.iter().copied().sum::<D>();
-        ranks = pi.iter().map(|r| *r / sum).collect::<Vec<D>>();
+        // Redistribute the rank of dangling nodes (no out-edges) uniformly.
+        let mut dangling = D::zero();
+        for i in 0..node_count {
+            if out_degrees[i] == D::zero() {
+                dangling = dangling + ranks[i];
+            }
+        }
+        let dangling_share = damping_factor * dangling / nb;
+
+        let mut next = alloc::vec![teleport + dangling_share; node_count];
+        for (v, slot) in next.iter_mut().enumerate() {
+            let mut incoming_sum = D::zero();
+            for &w in &incoming[v] {
+                incoming_sum = incoming_sum + damping_factor * ranks[w] / out_degrees[w];
+            }
+            *slot = *slot + incoming_sum;
+        }
+        // Normalize so the ranks sum to one.
+        let sum = next.iter().copied().fold(D::zero(), |acc, r| acc + r);
+        if sum != D::zero() {
+            for r in next.iter_mut() {
+                *r = *r / sum;
+            }
+        }
+        ranks = next;
     }
     ranks
 }
 
-#[allow(dead_code)]
-fn out_edges_info<G, D>(graph: G, index_w: usize, index_v: usize) -> (D, bool)
-where
-    G: NodeCount + IntoEdges + NodeIndexable + core::marker::Sync,
-    D: UnitMeasure + Copy + core::marker::Send + core::marker::Sync,
-{
-    let node_w = graph.from_index(index_w);
-    let node_v = graph.from_index(index_v);
-    let mut out_edges = graph.edges(node_w);
-    let mut out_edge = out_edges.next();
-    let mut out_degree = D::zero();
-    let mut flag_points_to = false;
-    while let Some(edge) = out_edge {
-        out_degree = out_degree + D::one();
-        if edge.target() == node_v {
-            flag_points_to = true;
-        }
-        out_edge = out_edges.next();
-    }
-    (out_degree, flag_points_to)
-}
 /// Parallel Page Rank algorithm.
 ///
-/// See [`page_rank`].
+/// Computes the same ranks as [`page_rank`] but parallelises the main loop
+/// over the nodes using rayon. The recurrence is identical, so the two
+/// functions agree to within the chosen tolerance.
 #[cfg(feature = "rayon")]
 pub fn parallel_page_rank<G, D>(
     graph: G,
@@ -154,33 +149,51 @@ where
         tolerance = _tol;
     }
     let nb = D::from_usize(node_count);
+
+    // Incoming adjacency lists, built in one pass over the edges.
+    let mut incoming: Vec<Vec<usize>> = alloc::vec![alloc::vec::Vec::new(); node_count];
+    let mut out_degrees = alloc::vec![D::zero(); node_count];
+    for edge in graph.edge_references() {
+        let source = graph.to_index(edge.source());
+        let target = graph.to_index(edge.target());
+        incoming[target].push(source);
+        out_degrees[source] = out_degrees[source] + D::one();
+    }
+
     let mut ranks: Vec<D> = (0..node_count)
         .into_par_iter()
         .map(|_| D::one() / nb)
         .collect();
+    let teleport = (D::one() - damping_factor) / nb;
+
     for _ in 0..nb_iter {
-        let pi = (0..node_count)
+        // Redistribute the rank of dangling nodes (no out-edges) uniformly.
+        let mut dangling = D::zero();
+        for i in 0..node_count {
+            if out_degrees[i] == D::zero() {
+                dangling = dangling + ranks[i];
+            }
+        }
+        let dangling_share = damping_factor * dangling / nb;
+
+        let mut next: Vec<D> = (0..node_count)
             .into_par_iter()
             .map(|v| {
-                ranks
-                    .iter()
-                    .enumerate()
-                    .map(|(w, r)| {
-                        let (out_deg, w_points_to_v) = out_edges_info(graph, w, v);
-                        if w_points_to_v {
-                            damping_factor * *r / out_deg
-                        } else if out_deg == D::zero() {
-                            damping_factor * *r / nb // stochastic matrix condition
-                        } else {
-                            (D::one() - damping_factor) * *r / nb // random jumps
-                        }
-                    })
-                    .sum::<D>()
+                let mut incoming_sum = D::zero();
+                for &w in &incoming[v] {
+                    incoming_sum = incoming_sum + damping_factor * ranks[w] / out_degrees[w];
+                }
+                teleport + dangling_share + incoming_sum
             })
-            .collect::<Vec<D>>();
-        let sum = pi.par_iter().map(|score| *score).sum::<D>();
-        let new_ranks = pi.par_iter().map(|r| *r / sum).collect::<Vec<D>>();
-        let squared_norm_2 = new_ranks
+            .collect();
+        // Normalize so the ranks sum to one (mirrors the serial version).
+        let sum = next.iter().copied().fold(D::zero(), |acc, r| acc + r);
+        if sum != D::zero() {
+            for r in next.iter_mut() {
+                *r = *r / sum;
+            }
+        }
+        let squared_norm_2 = next
             .par_iter()
             .zip(&ranks)
             .map(|(new, old)| (*new - *old) * (*new - *old))
@@ -188,7 +201,7 @@ where
         if squared_norm_2 <= tolerance {
             return ranks;
         } else {
-            ranks = new_ranks;
+            ranks = next;
         }
     }
     ranks
