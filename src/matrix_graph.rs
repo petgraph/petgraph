@@ -514,6 +514,11 @@ impl<N, E, S: BuildHasher, Ty: EdgeType, Null: Nullable<Wrapped = E>, Ix: IndexT
         b: NodeIndex<Ix>,
         weight: E,
     ) -> Result<Option<E>, MatrixError> {
+        // Unlike `(try_)update_edge`, this method extends the
+        // adjacency matrix to match the edge, even for node indices that
+        // have not been added as nodes yet (see `test_add_or_update_edge`).
+        // It is unclear why this is the case, but since this is part of the tests, it is kept
+        // as legacy compatibility.
         self.extend_capacity_for_edge(a, b);
         Ok(self.update_edge_unchecked(a, b, weight))
     }
