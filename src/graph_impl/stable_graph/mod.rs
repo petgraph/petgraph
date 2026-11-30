@@ -37,6 +37,31 @@ mod serialization;
 /// The graph **does not invalidate** any unrelated node or edge indices when
 /// items are removed.
 ///
+/// The index of a removed node or edge is reclaimed, though, and a later
+/// insertion such as [`add_node`](Self::add_node) or
+/// [`add_edge`](Self::add_edge) may reuse it. An index kept from before the
+/// removal then silently refers to the newly added node or edge; using it is
+/// not an error and does not panic.
+///
+/// ```
+/// use petgraph::stable_graph::StableGraph;
+///
+/// let mut g = StableGraph::<&str, &str>::new();
+/// let a = g.add_node("a");
+/// let b = g.add_node("b");
+/// let c = g.add_node("c");
+///
+/// let ab = g.add_edge(a, b, "a -> b");
+/// g.remove_edge(ab);
+/// assert_eq!(g.edge_weight(ab), None);
+///
+/// // The next edge that is added reuses the freed index,
+/// // so the stale `ab` now refers to the edge from `b` to `c`.
+/// let bc = g.add_edge(b, c, "b -> c");
+/// assert_eq!(ab, bc);
+/// assert_eq!(g.edge_weight(ab), Some(&"b -> c"));
+/// ```
+///
 /// `StableGraph` is parameterized over:
 ///
 /// - Associated data `N` for nodes and `E` for edges, also called *weights*.
@@ -361,7 +386,9 @@ where
     ///
     /// Computes in **O(1)** time.
     ///
-    /// Return the index of the new node.
+    /// Return the index of the new node. This may be the index of a node that
+    /// was removed earlier (see [`remove_node`](Self::remove_node)), in which
+    /// case any copy of that old index now refers to the new node.
     ///
     /// **Panics** if the `StableGraph` is at the maximum number of nodes for
     /// its index type.
@@ -374,7 +401,9 @@ where
     ///
     /// Computes in **O(1)** time.
     ///
-    /// Return the index of the new node.
+    /// Return the index of the new node. This may be the index of a node that
+    /// was removed earlier (see [`remove_node`](Self::remove_node)), in which
+    /// case any copy of that old index now refers to the new node.
     ///
     /// Return [`GraphError::NodeIxLimit`] if the `StableGraph` is at the maximum number of nodes for its index.
     pub fn try_add_node(&mut self, weight: N) -> Result<NodeIndex<Ix>, GraphError> {
@@ -406,6 +435,10 @@ where
     /// The node index `a` is invalidated, but none other.
     /// Edge indices are invalidated as they would be following the removal of
     /// each edge with an endpoint in `a`.
+    ///
+    /// The freed indices may be returned again by later calls to
+    /// [`add_node`](Self::add_node) and [`add_edge`](Self::add_edge), after
+    /// which they refer to the new node or edge.
     ///
     /// Computes in **O(e')** time, where **e'** is the number of affected
     /// edges, including *n* calls to `.remove_edge()` where *n* is the number
@@ -455,7 +488,9 @@ where
     /// Add an edge from `a` to `b` to the graph, with its associated
     /// data `weight`.
     ///
-    /// Return the index of the new edge.
+    /// Return the index of the new edge. This may be the index of an edge that
+    /// was removed earlier (see [`remove_edge`](Self::remove_edge)), in which
+    /// case any copy of that old index now refers to the new edge.
     ///
     /// Computes in **O(1)** time.
     ///
@@ -479,7 +514,9 @@ where
     /// Try to add an edge from `a` to `b` to the graph, with its associated
     /// data `weight`.
     ///
-    /// Return the index of the new edge.
+    /// Return the index of the new edge. This may be the index of an edge that
+    /// was removed earlier (see [`remove_edge`](Self::remove_edge)), in which
+    /// case any copy of that old index now refers to the new edge.
     ///
     /// Computes in **O(1)** time.
     ///
@@ -621,6 +658,9 @@ where
     /// Remove an edge and return its edge weight, or `None` if it didn't exist.
     ///
     /// Invalidates the edge index `e` but no other.
+    ///
+    /// The freed index `e` may be returned again by a later call to
+    /// [`add_edge`](Self::add_edge), after which it refers to the new edge.
     ///
     /// Computes in **O(e')** time, where **e'** is the number of edges
     /// connected to the same endpoints as `e`.
@@ -1036,6 +1076,9 @@ where
     /// Edge indices are invalidated as they would be following the removal of
     /// each edge with an endpoint in a removed node.
     ///
+    /// As with [`remove_node`](Self::remove_node), the freed indices may be
+    /// reused by later insertions.
+    ///
     /// Computes in **O(n + e')** time, where **n** is the number of node indices and
     ///  **e'** is the number of affected edges, including *n* calls to `.remove_edge()`
     /// where *n* is the number of edges with an endpoint in a removed node.
@@ -1061,6 +1104,9 @@ where
     /// The order edges are visited is not specified.
     ///
     /// The edge indices of the removed edes are invalidated, but none other.
+    ///
+    /// As with [`remove_edge`](Self::remove_edge), the freed indices may be
+    /// reused by later insertions.
     ///
     /// Computes in **O(e'')** time, **e'** is the number of affected edges,
     /// including the calls to `.remove_edge()` for each removed edge.
