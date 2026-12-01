@@ -326,7 +326,8 @@ where
 
 impl<G, F> DataMap for NodeFiltered<G, F>
 where
-    G: DataMap,
+    G: DataMap + IntoEdgeReferences,
+    G::EdgeId: PartialEq,
     F: FilterNode<G::NodeId>,
 {
     fn node_weight(&self, id: Self::NodeId) -> Option<&Self::NodeWeight> {
@@ -338,7 +339,16 @@ where
     }
 
     fn edge_weight(&self, id: Self::EdgeId) -> Option<&Self::EdgeWeight> {
-        self.0.edge_weight(id)
+        // Like `node_weight` above, an edge is only visible through the
+        // filtered view when both of its endpoints are included by the
+        // filter. Look the edge up in the underlying graph to learn its
+        // endpoints; edges incident to a filtered-out node stay hidden.
+        let edge = self.0.edge_references().find(|edge| edge.id() == id)?;
+        if self.1.include_node(edge.source()) && self.1.include_node(edge.target()) {
+            self.0.edge_weight(id)
+        } else {
+            None
+        }
     }
 }
 
