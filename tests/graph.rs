@@ -3291,3 +3291,49 @@ fn test_edges_connecting_iteration_order() {
         vec![edge_five, edge_four, edge_three, edge_two, edge_one, edge_zero]
     );
 }
+
+#[test]
+fn node_filtered_edge_weight_hides_edges_to_filtered_nodes() {
+    use petgraph::data::DataMap;
+    use petgraph::visit::{EdgeIndexable, IntoEdgeReferences, NodeIndexable};
+
+    let mut g = DiGraph::<(), i32>::new();
+    let a = g.add_node(());
+    let b = g.add_node(());
+    let c = g.add_node(());
+    let ab = g.add_edge(a, b, 7);
+    let ac = g.add_edge(a, c, 8);
+    let aa = g.add_edge(a, a, 9);
+    let bc = g.add_edge(b, c, 10);
+
+    // Only `a` is visible: ab/ac/bc touch a filtered-out node, aa does not.
+    let filtered = NodeFiltered::from_fn(&g, |n| n == a);
+    assert_eq!(filtered.node_identifiers().collect::<Vec<_>>(), vec![a]);
+    assert_eq!(filtered.edge_references().count(), 1);
+    assert_eq!(filtered.node_weight(b), None);
+    assert_eq!(filtered.edge_weight(ab), None);
+    assert_eq!(filtered.edge_weight(ac), None);
+    assert_eq!(filtered.edge_weight(bc), None);
+    assert_eq!(filtered.edge_weight(aa), Some(&9));
+
+    // A nonexistent edge id stays `None` instead of panicking.
+    assert_eq!(filtered.edge_weight(EdgeIndex::new(99)), None);
+
+    // The index traits still delegate to the underlying graph (see #977);
+    // only the data access is filtered by this fix.
+    assert_eq!(NodeIndexable::from_index(&filtered, 1), b);
+    assert_eq!(EdgeIndexable::from_index(&filtered, 0), ab);
+}
+
+#[test]
+fn node_filtered_edge_weight_works_for_graphmap() {
+    use petgraph::data::DataMap;
+    use petgraph::graphmap::DiGraphMap;
+
+    let mut g = DiGraphMap::<&str, i32>::new();
+    g.add_edge("a", "b", 7);
+    g.add_edge("a", "a", 9);
+    let filtered = NodeFiltered::from_fn(&g, |n| n == "a");
+    assert_eq!(filtered.edge_weight(("a", "b")), None);
+    assert_eq!(filtered.edge_weight(("a", "a")), Some(&9));
+}
