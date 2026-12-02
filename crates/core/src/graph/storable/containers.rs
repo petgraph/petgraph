@@ -152,6 +152,17 @@ pub struct DefaultHashMapStd<Id, Data, S = std::hash::RandomState> {
 }
 
 #[cfg(feature = "std")]
+impl<Id, Data, S> DefaultHashMapStd<Id, Data, S> {
+    /// Creates an empty map with the given default value for missing IDs and hash builder.
+    pub const fn with_hasher(default: Data, hasher: S) -> Self {
+        Self {
+            map: StdHashMap::with_hasher(hasher),
+            default,
+        }
+    }
+}
+
+#[cfg(feature = "std")]
 impl<Id: core::hash::Hash + core::cmp::Eq, Data: Clone, S: core::hash::BuildHasher>
     DataContainer<Id, Data> for DefaultHashMapStd<Id, Data, S>
 {
@@ -203,6 +214,17 @@ impl<Id: core::hash::Hash + core::cmp::Eq, S: core::hash::BuildHasher> VisitCont
 pub struct DefaultHashMapHashbrown<Id, Data, S = hashbrown::DefaultHashBuilder> {
     map: HashbrownHashMap<Id, Data, S>,
     default: Data,
+}
+
+#[cfg(feature = "hashbrown")]
+impl<Id, Data, S> DefaultHashMapHashbrown<Id, Data, S> {
+    /// Creates an empty map with the given default value for missing IDs and hash builder.
+    pub const fn with_hasher(default: Data, hasher: S) -> Self {
+        Self {
+            map: HashbrownHashMap::with_hasher(hasher),
+            default,
+        }
+    }
 }
 
 #[cfg(feature = "hashbrown")]
