@@ -22,7 +22,7 @@ use rayon::prelude::*;
 /// The damping factor should be a measure (like `f32` or `f64`) between 0 and 1 (0 and 1 included). Otherwise, it panics.
 ///
 /// # Complexity
-/// * Time complexity: **O(n|V|²|E|)**.
+/// * Time complexity: **O(n|V|² + |E|)**.
 /// * Auxiliary space: **O(|V| + |E|)**.
 ///
 /// where **n** is the number of iterations, **|V|** the number of vertices (i.e nodes) and **|E|** the number of edges.
@@ -80,16 +80,31 @@ where
         .map(|i| graph.edges(nodeix(i)).map(|_| D::one()).sum::<D>())
         .collect();
 
+    // `in_neighbors[v]` lists every `w` with an edge `w -> v` (with repeats).
+    let mut in_neighbors: Vec<Vec<usize>> = vec![Vec::new(); node_count];
+    for w in 0..node_count {
+        for e in graph.edges(nodeix(w)) {
+            let v = graph.to_index(e.target());
+            if v < node_count {
+                in_neighbors[v].push(w);
+            }
+        }
+    }
+    // `points_to_v[w]` is true when `w` has an edge to the current `v`.
+    let mut points_to_v = vec![false; node_count];
+
     for _ in 0..nb_iter {
         let pi = (0..node_count)
             .enumerate()
             .map(|(v, _)| {
-                ranks
+                for &w in &in_neighbors[v] {
+                    points_to_v[w] = true;
+                }
+                let rank = ranks
                     .iter()
                     .enumerate()
                     .map(|(w, r)| {
-                        let mut w_out_edges = graph.edges(nodeix(w));
-                        if w_out_edges.any(|e| e.target() == nodeix(v)) {
+                        if points_to_v[w] {
                             damping_factor * *r / out_degrees[w]
                         } else if out_degrees[w] == D::zero() {
                             damping_factor * *r / nb // stochastic matrix condition
@@ -97,7 +112,11 @@ where
                             (D::one() - damping_factor) * *r / nb // random jumps
                         }
                     })
-                    .sum::<D>()
+                    .sum::<D>();
+                for &w in &in_neighbors[v] {
+                    points_to_v[w] = false;
+                }
+                rank
             })
             .collect::<Vec<D>>();
         let sum = pi.iter().copied().sum::<D>();
