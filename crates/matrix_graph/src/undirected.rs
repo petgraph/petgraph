@@ -14,11 +14,11 @@ use petgraph_core::{
 
 use crate::{
     __private::Sealed, MatrixGraph, MatrixGraphCommon, MatrixGraphEdgeDataContainer,
-    MatrixGraphNodeId, MatrixGraphVisitMap, NicheWrapper, Undirected,
+    MatrixGraphNodeId, MatrixGraphVisitMap, Undirected,
 };
 
 /// A [`MatrixGraph`] with undirected edges.
-pub type UnMatrixGraph<N, E, Null = Option<E>> = MatrixGraph<N, E, Undirected, Null>;
+pub type UnMatrixGraph<N, E> = MatrixGraph<N, E, Undirected>;
 
 /// Edge identifier type for an undirected [`MatrixGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,9 +64,9 @@ impl core::fmt::Display for UnMatrixEdgeId {
 
 impl Id for UnMatrixEdgeId {}
 
-impl<N, E, Null: NicheWrapper<Wrapped = E>> Sealed for UnMatrixGraph<N, E, Null> {}
+impl<N, E> Sealed for UnMatrixGraph<N, E> {}
 
-impl<N, E, Null: NicheWrapper<Wrapped = E>> MatrixGraphCommon<N> for UnMatrixGraph<N, E, Null> {
+impl<N, E> MatrixGraphCommon<N> for UnMatrixGraph<N, E> {
     #[inline]
     fn to_edge_position(
         &self,
@@ -117,8 +117,8 @@ impl<N, E, Null: NicheWrapper<Wrapped = E>> MatrixGraphCommon<N> for UnMatrixGra
                 let position = self.to_edge_position(node, MatrixGraphNodeId(id));
                 if let Some(pos) = position {
                     let entry = &mut self.flattened_edge_data[pos];
-                    if !entry.is_null() {
-                        *entry = Default::default();
+                    if !entry.is_none() {
+                        *entry = Option::default();
                         self.edge_count -= 1;
                     }
                 }
@@ -172,7 +172,7 @@ fn extend_lower_triangular_matrix<T: Default>(
     new_capacity
 }
 
-impl<N, E, Null: NicheWrapper<Wrapped = E>> Graph for UnMatrixGraph<N, E, Null> {
+impl<N, E> Graph for UnMatrixGraph<N, E> {
     type EdgeData<'graph>
         = E
     where
@@ -201,7 +201,7 @@ impl<N, E, Null: NicheWrapper<Wrapped = E>> Graph for UnMatrixGraph<N, E, Null> 
     type NodeId = MatrixGraphNodeId;
 }
 
-impl<N, E, Null: NicheWrapper<Wrapped = E>> UndirectedGraph for UnMatrixGraph<N, E, Null> {
+impl<N, E> UndirectedGraph for UnMatrixGraph<N, E> {
     #[inline]
     fn density_hint(&self) -> DensityHint {
         DensityHint::Dense
@@ -431,7 +431,7 @@ impl<N, E, Null: NicheWrapper<Wrapped = E>> UndirectedGraph for UnMatrixGraph<N,
             .is_some_and(|edge_index| {
                 self.flattened_edge_data
                     .get(edge_index)
-                    .is_some_and(|data| !data.is_null())
+                    .is_some_and(|data| !data.is_none())
             })
     }
 
@@ -448,13 +448,13 @@ impl<N, E, Null: NicheWrapper<Wrapped = E>> UndirectedGraph for UnMatrixGraph<N,
 
 /// An iterator over the edges of an undirected graph which yields the source and target of each
 /// edge along with a reference to the edge data.
-struct EdgeIter<'a, It: Iterator<Item = &'a Null>, Null: NicheWrapper + 'a> {
+struct EdgeIter<It> {
     edges: It,
     next_edge_tuple: (usize, usize),
 }
 
-impl<'a, It: Iterator<Item = &'a Null>, Null: NicheWrapper> Iterator for EdgeIter<'a, It, Null> {
-    type Item = (MatrixGraphNodeId, MatrixGraphNodeId, &'a Null::Wrapped);
+impl<'a, It: Iterator<Item = &'a Option<E>>, E: 'a> Iterator for EdgeIter<It> {
+    type Item = (MatrixGraphNodeId, MatrixGraphNodeId, &'a E);
 
     fn next(&mut self) -> Option<Self::Item> {
         for edge in self.edges.by_ref() {
@@ -464,7 +464,7 @@ impl<'a, It: Iterator<Item = &'a Null>, Null: NicheWrapper> Iterator for EdgeIte
                 self.next_edge_tuple.0 += 1;
                 self.next_edge_tuple.1 = 0;
             }
-            if !edge.is_null() {
+            if !edge.is_none() {
                 return Some((
                     MatrixGraphNodeId(current_edge_tuple.0),
                     MatrixGraphNodeId(current_edge_tuple.1),
@@ -478,15 +478,13 @@ impl<'a, It: Iterator<Item = &'a Null>, Null: NicheWrapper> Iterator for EdgeIte
 
 /// An iterator over the edges of an undirected graph which yields the source and target of each
 /// edge along with a mutable reference to the edge data.
-struct EdgeIterMut<'a, It: Iterator<Item = &'a mut Null>, Null: NicheWrapper + 'a> {
+struct EdgeIterMut<It> {
     edges: It,
     next_edge_tuple: (usize, usize),
 }
 
-impl<'a, It: Iterator<Item = &'a mut Null>, Null: NicheWrapper> Iterator
-    for EdgeIterMut<'a, It, Null>
-{
-    type Item = (MatrixGraphNodeId, MatrixGraphNodeId, &'a mut Null::Wrapped);
+impl<'a, It: Iterator<Item = &'a mut Option<E>>, E: 'a> Iterator for EdgeIterMut<It> {
+    type Item = (MatrixGraphNodeId, MatrixGraphNodeId, &'a mut E);
 
     fn next(&mut self) -> Option<Self::Item> {
         for edge in self.edges.by_ref() {
@@ -496,7 +494,7 @@ impl<'a, It: Iterator<Item = &'a mut Null>, Null: NicheWrapper> Iterator
                 self.next_edge_tuple.0 += 1;
                 self.next_edge_tuple.1 = 0;
             }
-            if !edge.is_null() {
+            if !edge.is_none() {
                 return Some((
                     MatrixGraphNodeId(current_edge_tuple.0),
                     MatrixGraphNodeId(current_edge_tuple.1),
@@ -508,16 +506,16 @@ impl<'a, It: Iterator<Item = &'a mut Null>, Null: NicheWrapper> Iterator
     }
 }
 
-struct NeighborIterator<'a, Null: NicheWrapper + 'a> {
-    edges: &'a [Null],
+struct NeighborIterator<'a, E: 'a> {
+    edges: &'a [Option<E>],
     start_node: MatrixGraphNodeId,
     next_other_node: MatrixGraphNodeId,
     edge_capacity_in_nodes: usize,
 }
 
-impl<'a, Null: NicheWrapper + 'a> NeighborIterator<'a, Null> {
+impl<'a, E: 'a> NeighborIterator<'a, E> {
     const fn new(
-        edges: &'a [Null],
+        edges: &'a [Option<E>],
         start_node: MatrixGraphNodeId,
         edge_capacity_in_nodes: usize,
     ) -> Self {
@@ -541,10 +539,10 @@ impl<'a, Null: NicheWrapper + 'a> NeighborIterator<'a, Null> {
     }
 }
 
-impl<'a, Null: NicheWrapper> Iterator for NeighborIterator<'a, Null> {
+impl<'a, E: 'a> Iterator for NeighborIterator<'a, E> {
     // TODO: Possibly performance optimize this by distinguishing the case where the neighbor <=
     // start_node or not
-    type Item = (MatrixGraphNodeId, &'a Null::Wrapped);
+    type Item = (MatrixGraphNodeId, &'a E);
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.next_other_node.0 < self.edge_capacity_in_nodes {
@@ -566,10 +564,10 @@ impl<'a, Null: NicheWrapper> Iterator for NeighborIterator<'a, Null> {
 /// An iterator over the neighbors of a node (`source_node`) in an undirected graph which yields the
 /// neighbor along with a mutable reference to the edge data for the edge connecting the source node
 /// to the neighbor.
-struct NeighborIterMut<'a, Null> {
+struct NeighborIterMut<'a, E: 'a> {
     /// The remaining slice of the flattened edge data that has not yet been consumed by the
     /// iterator.
-    remaining_edge_data: &'a mut [Null],
+    remaining_edge_data: &'a mut [Option<E>],
     /// Index in the flattened edge data of the edge sitting currently at `remaining_edge_data[0]`,
     consumed: usize,
     source_node: MatrixGraphNodeId,
@@ -577,10 +575,10 @@ struct NeighborIterMut<'a, Null> {
     edge_capacity_in_nodes: usize,
 }
 
-impl<'a, Null> NeighborIterMut<'a, Null> {
+impl<'a, E: 'a> NeighborIterMut<'a, E> {
     #[inline]
     const fn new(
-        flattened_edge_data: &'a mut [Null],
+        flattened_edge_data: &'a mut [Option<E>],
         source_node: MatrixGraphNodeId,
         next_node: MatrixGraphNodeId,
         edge_capacity_in_nodes: usize,
@@ -607,8 +605,8 @@ impl<'a, Null> NeighborIterMut<'a, Null> {
     }
 }
 
-impl<'a, Null: NicheWrapper> Iterator for NeighborIterMut<'a, Null> {
-    type Item = (MatrixGraphNodeId, &'a mut Null::Wrapped);
+impl<'a, E: 'a> Iterator for NeighborIterMut<'a, E> {
+    type Item = (MatrixGraphNodeId, &'a mut E);
 
     fn next(&mut self) -> Option<Self::Item> {
         while self.next_node.0 < self.edge_capacity_in_nodes {
@@ -680,7 +678,7 @@ impl<Data: Clone> DataContainer<UnMatrixEdgeId, Data>
     }
 }
 
-impl<N, E, Null: NicheWrapper<Wrapped = E>> StorableGraph for MatrixGraph<N, E, Undirected, Null> {
+impl<N, E> StorableGraph for MatrixGraph<N, E, Undirected> {
     type EdgeDataContainer<Data: Clone> = MatrixGraphEdgeDataContainer<UnMatrixEdgeId, Data>;
     type EdgeVisitContainer = MatrixGraphVisitMap<UnMatrixEdgeId>;
     type NodeDataContainer<Data: Clone> = DefaultVec<Data>;
@@ -730,14 +728,14 @@ mod tests {
 
     #[test]
     fn test_default() {
-        let graph = MatrixGraph::<i32, i32, Undirected, Option<i32>>::default();
+        let graph = MatrixGraph::<i32, i32, Undirected>::default();
         assert_eq!(graph.node_count(), 0);
         assert_eq!(graph.edge_count(), 0);
     }
 
     #[test]
     fn test_with_capacity() {
-        let graph = MatrixGraph::<i32, i32, Undirected, Option<i32>>::with_capacity(10);
+        let graph = MatrixGraph::<i32, i32, Undirected>::with_capacity(10);
         assert_eq!(graph.node_count(), 0);
         assert_eq!(graph.edge_count(), 0);
     }
@@ -786,87 +784,29 @@ mod tests {
     #[test]
     #[should_panic = "capacity overflow"]
     fn test_overflow_vec() {
-        let _ = MatrixGraph::<(), (), Undirected, Option<()>>::with_capacity(usize::MAX);
+        let _ = MatrixGraph::<(), (), Undirected>::with_capacity(usize::MAX);
     }
 
     #[test]
     #[should_panic = "Matrix capacity overflow"]
     fn test_overflow_node() {
-        let mut graph = MatrixGraph::<(), (), Undirected, Option<()>>::default();
+        let mut graph = MatrixGraph::<(), (), Undirected>::default();
         graph.extend_capacity_for_node(usize::MAX, false);
     }
 
     #[test]
     #[should_panic = "Matrix capacity overflow"]
     fn test_overflow_edge() {
-        let mut graph = MatrixGraph::<(), (), Undirected, Option<()>>::default();
+        let mut graph = MatrixGraph::<(), (), Undirected>::default();
         graph.extend_capacity_for_edge(MatrixGraphNodeId(usize::MAX), MatrixGraphNodeId(0));
     }
 
-    #[test]
-    fn test_alternative_null_type() {
-        let graph: MatrixGraph<(), i32, Undirected, NotZero<i32>> = MatrixGraph::default();
+    test_undirected_graph!(MatrixGraph::<(), (), Undirected>::new_undirected,);
+    test_undirected_graph_self_loops!(MatrixGraph::<(), (), Undirected>::new_undirected,);
 
-        assert_eq!(graph.node_count(), 0);
-        assert_eq!(graph.edge_count(), 0);
-    }
+    test_undirected_editable_graph!(MatrixGraph::<(), (), Undirected>::new_undirected,);
+    test_undirected_editable_graph_self_loops!(MatrixGraph::<(), (), Undirected>::new_undirected,);
 
-    #[test]
-    #[should_panic = "assertion failed: value != T::default()"]
-    fn test_not_zero_asserted() {
-        let mut graph: MatrixGraph<(), i32, Undirected, NotZero<i32>> = MatrixGraph::default();
-
-        let node_a = graph.add_node(()).unwrap();
-        let node_b = graph.add_node(()).unwrap();
-
-        graph.add_edge(node_a, node_b, 0).unwrap();
-    }
-
-    #[test]
-    fn test_not_zero_float() {
-        let mut graph: MatrixGraph<(), f32, Undirected, NotZero<f32>> = MatrixGraph::default();
-
-        let node_a = graph.add_node(()).unwrap();
-        let node_b = graph.add_node(()).unwrap();
-
-        assert!(!graph.contains_edge(UnMatrixEdgeId::new(node_a, node_b)));
-        assert_eq!(graph.edge_count(), 0);
-
-        let val = 12.0;
-        graph.add_edge(node_a, node_b, val).unwrap();
-
-        assert!(graph.contains_edge(UnMatrixEdgeId::new(node_a, node_b)));
-        assert_eq!(graph.edge_count(), 1);
-        assert!(
-            (graph
-                .edge(UnMatrixEdgeId::new(node_a, node_b))
-                .unwrap()
-                .data
-                - val)
-                .abs()
-                <= 0.0
-        );
-
-        graph
-            .remove_edge(UnMatrixEdgeId::new(node_a, node_b))
-            .unwrap();
-
-        assert!(!graph.contains_edge(UnMatrixEdgeId::new(node_a, node_b)));
-        assert_eq!(graph.edge_count(), 0);
-    }
-
-    test_undirected_graph!(MatrixGraph::<(), (), Undirected, Option<()>>::new_undirected,);
-    test_undirected_graph_self_loops!(
-        MatrixGraph::<(), (), Undirected, Option<()>>::new_undirected,
-    );
-
-    test_undirected_editable_graph!(MatrixGraph::<(), (), Undirected, Option<()>>::new_undirected,);
-    test_undirected_editable_graph_self_loops!(
-        MatrixGraph::<(), (), Undirected, Option<()>>::new_undirected,
-    );
-
-    test_undirected_storable_graph!(MatrixGraph::<(), (), Undirected, Option<()>>::new_undirected,);
-    test_undirected_storable_graph_self_loops!(
-        MatrixGraph::<(), (), Undirected, Option<()>>::new_undirected,
-    );
+    test_undirected_storable_graph!(MatrixGraph::<(), (), Undirected>::new_undirected,);
+    test_undirected_storable_graph_self_loops!(MatrixGraph::<(), (), Undirected>::new_undirected,);
 }

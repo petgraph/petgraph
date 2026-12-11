@@ -98,7 +98,6 @@ mod __private {
 
     pub trait Sealed {}
 
-    impl<T> Sealed for super::NotZero<T> {}
     impl<T> Sealed for Option<T> {}
 
     /// Internal trait for extra methods for directed and undirected [`MatrixGraph`]s, to simplify
@@ -148,109 +147,6 @@ mod __private {
     }
 }
 
-/// Wrapper trait for an `Option`.
-///
-/// Allows for user-defined structs to be input as containers for Edge Data in [`MatrixGraph`].
-/// Wraps types that have a notion of "null" or "empty" value, which is used to mark the absence of
-/// an edge in the graph.
-///
-/// Note: this trait is currently *sealed* and cannot be implemented for types outside this crate.
-pub trait NicheWrapper:
-    Default + Into<Option<<Self as NicheWrapper>::Wrapped>> + __private::Sealed
-{
-    #[doc(hidden)]
-    type Wrapped;
-
-    #[doc(hidden)]
-    fn new(value: Self::Wrapped) -> Self;
-
-    #[doc(hidden)]
-    fn as_ref(&self) -> Option<&Self::Wrapped>;
-
-    #[doc(hidden)]
-    fn as_mut(&mut self) -> Option<&mut Self::Wrapped>;
-
-    #[doc(hidden)]
-    fn is_null(&self) -> bool {
-        self.as_ref().is_none()
-    }
-}
-
-impl<T> NicheWrapper for Option<T> {
-    type Wrapped = T;
-
-    fn new(value: T) -> Self {
-        Some(value)
-    }
-
-    fn as_ref(&self) -> Option<&Self::Wrapped> {
-        self.as_ref()
-    }
-
-    fn as_mut(&mut self) -> Option<&mut Self::Wrapped> {
-        self.as_mut()
-    }
-}
-
-/// `NotZero` is used to optimize the memory usage of edge data `E` in a
-/// [`MatrixGraph`], replacing the default `Option<E>` sentinel.
-///
-/// The [`Default`] value of the edge data (such as `0` for the numeric types) is used as the
-/// sentinel to mark the absence of an edge. Edge data must therefore implement [`Default`] and
-/// [`PartialEq`], and adding an edge whose data equals the default value panics.
-///
-/// Note that if you're already using the standard non-zero types (such as `NonZeroU32`), you don't
-/// have to use this wrapper and can leave the default `Null` type argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct NotZero<T>(T);
-
-impl<T: Default + PartialEq> Default for NotZero<T> {
-    fn default() -> Self {
-        Self(T::default())
-    }
-}
-
-impl<T: Default + PartialEq> NicheWrapper for NotZero<T> {
-    #[doc(hidden)]
-    type Wrapped = T;
-
-    #[doc(hidden)]
-    fn new(value: T) -> Self {
-        assert!(value != T::default());
-        Self(value)
-    }
-
-    // implemented here for optimization purposes
-    #[doc(hidden)]
-    fn is_null(&self) -> bool {
-        self.0 == T::default()
-    }
-
-    #[doc(hidden)]
-    fn as_ref(&self) -> Option<&Self::Wrapped> {
-        if self.is_null() { None } else { Some(&self.0) }
-    }
-
-    #[doc(hidden)]
-    fn as_mut(&mut self) -> Option<&mut Self::Wrapped> {
-        if self.is_null() {
-            None
-        } else {
-            Some(&mut self.0)
-        }
-    }
-}
-
-impl<T: Default + PartialEq> From<NotZero<T>> for Option<T> {
-    fn from(not_zero: NotZero<T>) -> Self {
-        if not_zero.is_null() {
-            None
-        } else {
-            Some(not_zero.0)
-        }
-    }
-}
-
 /// `MatrixGraph<N, E, Dir, Null>` is a graph using an adjacency matrix representation.
 ///
 /// It uses a flattened 2D array to store edge data, and a separate storage for node data and
@@ -260,15 +156,13 @@ impl<T: Default + PartialEq> From<NotZero<T>> for Option<T> {
 /// See [`DiMatrixGraph`] and [`UnMatrixGraph`] for the directed and undirected versions,
 /// respectively.
 ///
-/// Edge data can be of arbitrary type that has a notion of "null" or "empty" value, which is used
-/// to mark the absence of an edge in the graph and allows for better memory optimization.
+/// Edge data is stored as `Option<E>`, which is used to mark the absence of an edge in the graph
+/// and allows for better memory optimization. Whenever possible, try to use data types that
+/// implement [`NonZero`](core::num::NonZero) to improve memory usage.
 ///
 /// `MatrixGraph` is parameterized over:
 /// - Associated data `N` for nodes and `E` for edges. The associated data can be of arbitrary type.
 /// - Edge type `Dir` determines whether the graph edges are [`Directed`] or [`Undirected`].
-/// - Nullable type `Null`, which denotes the edges' presence (defaults to `Option<E>`). You may
-///   specify [`NotZero<E>`](struct.NotZero.html) if you want to use the default value of `E` (such
-///   as 0) as a sentinel to mark the absence of an edge.
 ///
 /// The graph uses **O(|V^2|)** space, with fast edge insertion & amortized node insertion, as well
 /// as efficient graph search and graph algorithms on dense graphs.
@@ -282,9 +176,9 @@ impl<T: Default + PartialEq> From<NotZero<T>> for Option<T> {
 /// indices of removed nodes for new nodes filling in the gaps. For most use cases however, the
 /// graph is assumed to have dense node indices.
 #[derive(Clone)]
-pub struct MatrixGraph<N, E, Dir = Directed, Null: NicheWrapper<Wrapped = E> = Option<E>> {
+pub struct MatrixGraph<N, E, Dir = Directed> {
     /// Edge Data including presence information.
-    flattened_edge_data: Vec<Null>,
+    flattened_edge_data: Vec<Option<E>>,
     /// Node data and management of node indices.
     ///
     /// Nodes may be in `node_data` but not be within the current `edge_capacity_in_nodes`, if they
@@ -299,18 +193,18 @@ pub struct MatrixGraph<N, E, Dir = Directed, Null: NicheWrapper<Wrapped = E> = O
     directionality: PhantomData<Dir>,
 }
 
-impl<N, E, Dir, Null: NicheWrapper<Wrapped = E>> MatrixGraph<N, E, Dir, Null> {
+impl<N, E, Dir> MatrixGraph<N, E, Dir> {
     /// Remove all nodes and edges.
     pub fn clear(&mut self) {
         for edge in &mut self.flattened_edge_data {
-            *edge = Default::default();
+            *edge = Option::default();
         }
         self.node_data.clear();
         self.edge_count = 0;
     }
 }
 
-impl<N, E, Dir, Null: NicheWrapper<Wrapped = E>> MatrixGraph<N, E, Dir, Null>
+impl<N, E, Dir> MatrixGraph<N, E, Dir>
 where
     Self: MatrixGraphCommon<N>,
 {
@@ -348,7 +242,7 @@ where
     }
 }
 
-impl<N, E, Dir, Null: NicheWrapper<Wrapped = E>> Default for MatrixGraph<N, E, Dir, Null>
+impl<N, E, Dir> Default for MatrixGraph<N, E, Dir>
 where
     Self: MatrixGraphCommon<N>,
 {
@@ -357,7 +251,7 @@ where
     }
 }
 
-impl<N, E> MatrixGraph<N, E, Directed, Option<E>> {
+impl<N, E> MatrixGraph<N, E, Directed> {
     /// Create a new `MatrixGraph` with directed edges.
     ///
     /// This is a convenience method. Use `MatrixGraph::with_capacity` or `MatrixGraph::default` for
@@ -368,7 +262,7 @@ impl<N, E> MatrixGraph<N, E, Directed, Option<E>> {
     }
 }
 
-impl<N, E> MatrixGraph<N, E, Undirected, Option<E>> {
+impl<N, E> MatrixGraph<N, E, Undirected> {
     /// Create a new `MatrixGraph` with undirected edges.
     ///
     /// This is a convenience method. Use `MatrixGraph::with_capacity` or `MatrixGraph::default` for
@@ -392,7 +286,7 @@ pub struct MatrixGraphEdgeDataContainer<EdgeId, Data> {
     phantom: PhantomData<EdgeId>,
 }
 
-impl<N, E, Dir, Null: NicheWrapper<Wrapped = E>> EditableGraph for MatrixGraph<N, E, Dir, Null>
+impl<N, E, Dir> EditableGraph for MatrixGraph<N, E, Dir>
 where
     Self: Graph<NodeId = MatrixGraphNodeId> + MatrixGraphCommon<N>,
 {
@@ -423,8 +317,8 @@ where
         // edge.
         let position = self.to_edge_position_unchecked(source, target);
         let old_data = &mut self.flattened_edge_data[position];
-        if old_data.is_null() {
-            *old_data = Null::new(data);
+        if old_data.is_none() {
+            *old_data = Some(data);
             self.edge_count += 1;
         } else {
             return Err(AddEdgeError::EdgeAlreadyExists(source, target));
@@ -444,7 +338,7 @@ where
                 <Self as MatrixGraphCommon<N>>::edge_id_to_target(id),
             )
             .ok_or(RemoveEdgeError::EdgeDoesNotExist(id))?;
-        let old_data = core::mem::take(&mut self.flattened_edge_data[position]).into();
+        let old_data = core::mem::take(&mut self.flattened_edge_data[position]);
         let Some(edge_data) = old_data else {
             return Err(RemoveEdgeError::EdgeDoesNotExist(id));
         };
