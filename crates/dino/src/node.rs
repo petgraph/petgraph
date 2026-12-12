@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// TODO: Change
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DinoNodeId(u32);
 
 impl Key for DinoNodeId {
@@ -26,7 +26,19 @@ impl Key for DinoNodeId {
 
 impl core::fmt::Display for DinoNodeId {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "DinoNodeId({})", self.0)
+        write!(f, "{:?}", self)
+    }
+}
+
+impl core::fmt::Debug for DinoNodeId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let id = self.into_id();
+
+        f.debug_struct("DinoNodeId")
+            .field("idx", &id.index())
+            .field("gen", &id.generation().get())
+            .field("raw", &id.raw())
+            .finish()
     }
 }
 
