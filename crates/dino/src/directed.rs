@@ -62,7 +62,7 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
     fn edges(&self) -> impl Iterator<Item = EdgeRef<'_, Self>> {
         self.edges.iter().map(|edge| EdgeRef::<Self> {
             id: edge.id,
-            data: &edge.weight,
+            data: &edge.data,
             source: edge.source,
             target: edge.target,
         })
@@ -71,7 +71,7 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
     fn edges_mut(&mut self) -> impl Iterator<Item = EdgeMut<'_, Self>> {
         self.edges.iter_mut().map(|edge| EdgeMut::<Self> {
             id: edge.id,
-            data: &mut edge.weight,
+            data: &mut edge.data,
             source: edge.source,
             target: edge.target,
         })
@@ -98,7 +98,7 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
     fn edge(&self, id: Self::EdgeId) -> Option<EdgeRef<'_, Self>> {
         self.edges.get(id).map(|edge| EdgeRef::<Self> {
             id: edge.id,
-            data: &edge.weight,
+            data: &edge.data,
             source: edge.source,
             target: edge.target,
         })
@@ -108,7 +108,7 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
     fn edge_mut(&mut self, id: Self::EdgeId) -> Option<EdgeMut<'_, Self>> {
         self.edges.get_mut(id).map(|edge| EdgeMut::<Self> {
             id: edge.id,
-            data: &mut edge.weight,
+            data: &mut edge.data,
             source: edge.source,
             target: edge.target,
         })
@@ -138,7 +138,15 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
             .map(|n| n.closures.incoming_edges())
             .into_iter()
             .flatten()
-            .filter_map(move |id| self.edge(id))
+            .map(|id| {
+                let edge = self.edges.get(id).unwrap();
+                EdgeRef::<Self> {
+                    id,
+                    data: &edge.data,
+                    source: edge.source,
+                    target: edge.target,
+                }
+            })
     }
 
     #[inline]
@@ -146,12 +154,19 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
         &mut self,
         node: Self::NodeId,
     ) -> impl Iterator<Item = EdgeMut<'_, Self>> {
-        self.nodes
+        let ids = self
+            .nodes
             .get(node)
             .map(|n| n.closures.incoming_edges())
             .into_iter()
-            .flatten()
-            .filter_map(move |id| self.edge_mut(id))
+            .flatten();
+
+        self.edges.filter_mut(ids).map(|edge| EdgeMut::<Self> {
+            id: edge.id,
+            data: &mut edge.data,
+            source: edge.source,
+            target: edge.target,
+        })
     }
 
     #[inline]
@@ -160,6 +175,16 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
             .get(node)
             .map(|n| n.closures.outgoing_edges())
             .into_iter()
+            .flatten()
+            .map(|id| {
+                let edge = self.edges.get(id).unwrap();
+                EdgeRef::<Self> {
+                    id,
+                    data: &edge.data,
+                    source: edge.source,
+                    target: edge.target,
+                }
+            })
     }
 
     #[inline]
@@ -167,16 +192,37 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
         &mut self,
         node: Self::NodeId,
     ) -> impl Iterator<Item = EdgeMut<'_, Self>> {
-        self.nodes.get(node).map(|n| {
-            n.closures
-                .outgoing_edges()
-                .filter_map(move |id| self.edges.get_mut(id))
+        let ids = self
+            .nodes
+            .get(node)
+            .map(|n| n.closures.outgoing_edges())
+            .into_iter()
+            .flatten();
+
+        self.edges.filter_mut(ids).map(|edge| EdgeMut::<Self> {
+            id: edge.id,
+            data: &mut edge.data,
+            source: edge.source,
+            target: edge.target,
         })
     }
 
     #[inline]
     fn incident_edges(&self, node: Self::NodeId) -> impl Iterator<Item = EdgeRef<'_, Self>> {
-        self.nodes.get(node).map(|n| n.closures.incident_edges())
+        self.nodes
+            .get(node)
+            .map(|n| n.closures.incident_edges())
+            .into_iter()
+            .flatten()
+            .map(|id| {
+                let edge = self.edges.get(id).unwrap();
+                EdgeRef::<Self> {
+                    id,
+                    data: &edge.data,
+                    source: edge.source,
+                    target: edge.target,
+                }
+            })
     }
 
     #[inline]
@@ -184,27 +230,47 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
         &mut self,
         node: Self::NodeId,
     ) -> impl Iterator<Item = EdgeMut<'_, Self>> {
-        self.nodes.get(node).map(|n| {
-            n.closures
-                .incident_edges()
-                .filter_map(move |id| self.edges.get_mut(id))
+        let ids = self
+            .nodes
+            .get(node)
+            .map(|n| n.closures.incident_edges())
+            .into_iter()
+            .flatten();
+
+        self.edges.filter_mut(ids).map(|edge| EdgeMut::<Self> {
+            id: edge.id,
+            data: &mut edge.data,
+            source: edge.source,
+            target: edge.target,
         })
     }
 
     // Adjacency
     #[inline]
     fn predecessors(&self, node: Self::NodeId) -> impl Iterator<Item = Self::NodeId> {
-        self.nodes.get(node).map(|n| n.closures.incoming_nodes())
+        self.nodes
+            .get(node)
+            .map(|n| n.closures.incoming_nodes())
+            .into_iter()
+            .flatten()
     }
 
     #[inline]
     fn successors(&self, node: Self::NodeId) -> impl Iterator<Item = Self::NodeId> {
-        self.nodes.get(node).map(|n| n.closures.outgoing_nodes())
+        self.nodes
+            .get(node)
+            .map(|n| n.closures.outgoing_nodes())
+            .into_iter()
+            .flatten()
     }
 
     #[inline]
     fn adjacencies(&self, node: Self::NodeId) -> impl Iterator<Item = Self::NodeId> {
-        self.nodes.get(node).map(|n| n.closures.neighbours())
+        self.nodes
+            .get(node)
+            .map(|n| n.closures.neighbours())
+            .into_iter()
+            .flatten()
     }
 
     // Edges between nodes
@@ -244,8 +310,36 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
         lhs: Self::NodeId,
         rhs: Self::NodeId,
     ) -> impl Iterator<Item = EdgeMut<'_, Self>> {
-        self.edges_between_mut(lhs, rhs)
-            .chain(self.edges_between_mut(rhs, lhs))
+        let outgoing = self
+            .nodes
+            .get(lhs)
+            .map(|n| n.closures.outgoing_edges())
+            .into_iter()
+            .flatten();
+
+        let incoming = self
+            .nodes
+            .get(lhs)
+            .map(|n| n.closures.incoming_edges())
+            .into_iter()
+            .flatten();
+
+        self.edges
+            .filter_mut(outgoing.chain(incoming))
+            .filter_map(move |edge| {
+                if (edge.source == lhs && edge.target == rhs)
+                    || (edge.source == rhs && edge.target == lhs)
+                {
+                    Some(EdgeMut::<Self> {
+                        id: edge.id,
+                        data: &mut edge.data,
+                        source: edge.source,
+                        target: edge.target,
+                    })
+                } else {
+                    None
+                }
+            })
     }
 
     // Existence checks
@@ -278,7 +372,10 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
         self.nodes
             .iter()
             .filter(|node| node.closures.incoming_nodes().next().is_none())
-            .map(|node| NodeRef::new(node.id, &node.weight))
+            .map(|node| NodeRef::<Self> {
+                id: node.id,
+                data: &node.weight,
+            })
     }
 
     #[inline]
@@ -286,6 +383,10 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
         self.nodes
             .iter()
             .filter(|node| node.closures.outgoing_nodes().next().is_none())
-            .map(|node| NodeRef::new(node.id, &node.weight))
+            .map(|node| NodeRef::<Self> {
+                id: node.id,
+                data: &node.weight,
+            })
     }
 }
+

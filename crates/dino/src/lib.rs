@@ -112,7 +112,7 @@
 extern crate alloc;
 
 pub(crate) mod closure;
-// mod directed;
+mod directed;
 mod edge;
 mod iter;
 mod node;
