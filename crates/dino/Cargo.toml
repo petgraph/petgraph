@@ -11,10 +11,11 @@ publish                = false
 
 [dependencies]
 petgraph-core = { workspace = true, features = ['alloc'] }
-bitvec = "1.0.1"
+bitvec = "1.1.1"
 
 [dev-dependencies]
 hashbrown = { workspace = true }
+petgraph-core = { workspace = true, features = ["test-utils", "alloc"] }
 
 [lints]
 workspace = true

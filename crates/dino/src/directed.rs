@@ -4,7 +4,17 @@ use petgraph_core::{
     node::{NodeMut, NodeRef},
 };
 
-use crate::{DinoGraph, Directed};
+use crate::{__private::DinoGraphCommon, DinoGraph, Directed};
+
+impl<N, E> DinoGraphCommon for DinoGraph<N, E, Directed> {
+    #[inline(always)]
+    fn sort_source_target(
+        source: crate::node::DinoNodeId,
+        target: crate::node::DinoNodeId,
+    ) -> (crate::node::DinoNodeId, crate::node::DinoNodeId) {
+        (source, target)
+    }
+}
 
 impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
     #[inline]
@@ -310,36 +320,27 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
         lhs: Self::NodeId,
         rhs: Self::NodeId,
     ) -> impl Iterator<Item = EdgeMut<'_, Self>> {
-        let outgoing = self
+        let ids = self
             .nodes
             .get(lhs)
-            .map(|n| n.closures.outgoing_edges())
+            .map(|n| n.closures.incident_edges())
             .into_iter()
             .flatten();
 
-        let incoming = self
-            .nodes
-            .get(lhs)
-            .map(|n| n.closures.incoming_edges())
-            .into_iter()
-            .flatten();
-
-        self.edges
-            .filter_mut(outgoing.chain(incoming))
-            .filter_map(move |edge| {
-                if (edge.source == lhs && edge.target == rhs)
-                    || (edge.source == rhs && edge.target == lhs)
-                {
-                    Some(EdgeMut::<Self> {
-                        id: edge.id,
-                        data: &mut edge.data,
-                        source: edge.source,
-                        target: edge.target,
-                    })
-                } else {
-                    None
-                }
-            })
+        self.edges.filter_mut(ids).filter_map(move |edge| {
+            if (edge.source == lhs && edge.target == rhs)
+                || (edge.source == rhs && edge.target == lhs)
+            {
+                Some(EdgeMut::<Self> {
+                    id: edge.id,
+                    data: &mut edge.data,
+                    source: edge.source,
+                    target: edge.target,
+                })
+            } else {
+                None
+            }
+        })
     }
 
     // Existence checks
@@ -390,3 +391,11 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use petgraph_core::test_directed_graph;
+
+    use super::*;
+
+    test_directed_graph!(DinoGraph::<(), (), Directed>::new,);
+}

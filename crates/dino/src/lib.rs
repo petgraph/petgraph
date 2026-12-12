@@ -51,7 +51,7 @@
 //!
 //! ### Creating a graph
 //!
-//! ```rust
+//!
 //! use petgraph_core::{
 //!     Graph,
 //!     edge::marker::{Directed, Undirected},
@@ -72,11 +72,11 @@
 //! let mut ungraph = DinoGraph::<(), (), Undirected>::new();
 //! // or:
 //! let mut ungraph = Graph::<DinoStorage<(), (), Undirected>>::new();
-//! ```
+//! 
 //!
 //! ### Inserting and removing nodes and edges
 //!
-//! ```
+//!
 //! use petgraph_dino::DiDinoGraph;
 //!
 //! let mut graph = DiDinoGraph::new();
@@ -96,7 +96,7 @@
 //!
 //! assert_eq!(graph.num_nodes(), 2);
 //! assert_eq!(graph.num_edges(), 1);
-//! ```
+//!
 //!
 //! ### Iterating over nodes and edges
 // TODO
@@ -122,12 +122,13 @@ pub(crate) mod slab;
 // mod undirected;
 
 use core::{
+    convert::Infallible,
     error::Error,
     fmt::{Debug, Display},
 };
 
 use edge::DinoEdge;
-use petgraph_core::graph::{Directed, Graph, Undirected};
+use petgraph_core::graph::{Directed, EditableGraph, Graph, Undirected};
 
 use crate::{
     __private::DinoGraphCommon,
@@ -153,7 +154,7 @@ use crate::{
 ///
 /// # Example
 ///
-/// ```
+///
 /// use petgraph_core::edge::marker::Directed;
 /// use petgraph_dino::DinoGraph;
 ///
@@ -171,7 +172,7 @@ use crate::{
 /// let b = *graph.insert_node(Node).id();
 ///
 /// let ab = *graph.insert_edge(Edge, &a, &b).id();
-/// ```
+///
 pub type OldDinoGraph<N, E, D> = DinoGraph<N, E, D>;
 
 /// Alias for a directed [`Graph`] that uses [`DinoStorage`] as its backing storage.
@@ -189,7 +190,7 @@ pub type OldDinoGraph<N, E, D> = DinoGraph<N, E, D>;
 ///
 /// # Example
 ///
-/// ```
+///
 /// use petgraph_core::edge::marker::Directed;
 /// use petgraph_dino::DiDinoGraph;
 ///
@@ -207,7 +208,7 @@ pub type OldDinoGraph<N, E, D> = DinoGraph<N, E, D>;
 /// let b = *graph.insert_node(Node).id();
 ///
 /// let ab = *graph.insert_edge(Edge, &a, &b).id();
-/// ```
+///
 pub type DiDinoGraph<N, E> = DinoGraph<N, E, Directed>;
 
 /// Alias for an undirected [`Graph`] that uses [`DinoStorage`] as its backing storage.
@@ -225,7 +226,7 @@ pub type DiDinoGraph<N, E> = DinoGraph<N, E, Directed>;
 ///
 /// # Example
 ///
-/// ```
+///
 /// use petgraph_core::edge::marker::Directed;
 /// use petgraph_dino::UnDinoGraph;
 ///
@@ -243,7 +244,7 @@ pub type DiDinoGraph<N, E> = DinoGraph<N, E, Directed>;
 /// let b = *graph.insert_node(Node).id();
 ///
 /// let ab = *graph.insert_edge(Edge, &a, &b).id();
-/// ```
+///
 pub type UnDinoGraph<N, E> = DinoGraph<N, E, Undirected>;
 
 /// [`GraphStorage`] implementation that supports parallel edges and self-loops.
@@ -307,7 +308,7 @@ pub type UnDinoGraph<N, E> = DinoGraph<N, E, Undirected>;
 ///
 /// # Example
 ///
-/// ```
+///
 /// use petgraph_core::edge::marker::Directed;
 /// use petgraph_dino::DinoStorage;
 ///
@@ -325,7 +326,7 @@ pub type UnDinoGraph<N, E> = DinoGraph<N, E, Undirected>;
 /// let b = *graph.insert_node(Node).id();
 ///
 /// let ab = *graph.insert_edge(Edge, &a, &b).id();
-/// ```
+///
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DinoGraph<N, E, D = Directed> {
     nodes: Slab<DinoNodeId, Node<N>>,
@@ -339,12 +340,12 @@ impl<N, E, D> DinoGraph<N, E, D> {
     ///
     /// # Example
     ///
-    /// ```
+    /// 
     /// use petgraph_core::edge::marker::Directed;
     /// use petgraph_dino::DinoStorage;
     ///
     /// let storage = DinoStorage::<(), (), Directed>::new();
-    /// ```
+    /// 
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -361,48 +362,44 @@ impl<N, E, D> Default for DinoGraph<N, E, D> {
     }
 }
 
-/// Error type for [`DinoStorage`].
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum DinoError {
-    /// The requested node was not found.
-    NodeNotFound,
-    /// The requested edge was not found.
-    EdgeNotFound,
-    /// The given node id does not match the id of the just inserted node.
-    /// If this error occurs while using [`Graph`] this is most likely an internal error and
-    /// should've never happened.
-    /// Please report it.
-    InconsistentNodeId,
-    /// The given edge id does not match the id of the just inserted edge.
-    ///
-    /// If this error occurs while using [`Graph`] this is most likely an internal error and
-    /// should've never happened.
-    /// Please report it.
-    InconsistentEdgeId,
+pub enum AddEdgeError {
+    /// The source node was not found.
+    SourceNotFound,
+    /// The target node was not found.
+    TargetNotFound,
 }
 
-impl Display for DinoError {
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct NodeNotFoundError {}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct EdgeNotFoundError {}
+
+impl Display for AddEdgeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::NodeNotFound => f.write_str("node not found"),
-            Self::EdgeNotFound => f.write_str("edge not found"),
-            Self::InconsistentNodeId => f.write_str(
-                "The id of the inserted node is not the same as one returned by the insertion \
-                 operation, if you retrieved the id from `next_node_id`, and in between the two \
-                 functions calls you have not mutated the graph, then this is likely a bug in the \
-                 library, please report it.",
-            ),
-            Self::InconsistentEdgeId => f.write_str(
-                "The id of the inserted edge is not the same as one returned by the insertion \
-                 operation, if you retrieved the id from `next_edge_id`, and in between the two \
-                 functions calls you have not mutated the graph, then this is likely a bug in the \
-                 library, please report it.",
-            ),
+            Self::SourceNotFound => f.write_str("source node not found"),
+            Self::TargetNotFound => f.write_str("target node not found"),
         }
     }
 }
 
-impl Error for DinoError {}
+impl Display for NodeNotFoundError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("node not found")
+    }
+}
+
+impl Display for EdgeNotFoundError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("edge not found")
+    }
+}
+
+impl Error for AddEdgeError {}
+impl Error for NodeNotFoundError {}
+impl Error for EdgeNotFoundError {}
 
 impl<N, E, D> Graph for DinoGraph<N, E, D> {
     type EdgeData<'graph>
@@ -434,90 +431,69 @@ impl<N, E, D> Graph for DinoGraph<N, E, D> {
 }
 
 mod __private {
-    pub trait DinoGraphCommon {
-        fn is_directed() -> bool;
+    use petgraph_core::graph::Graph;
+
+    use crate::node::DinoNodeId;
+
+    pub trait DinoGraphCommon: Graph {
+        fn sort_source_target(source: DinoNodeId, target: DinoNodeId) -> (DinoNodeId, DinoNodeId);
     }
 }
 
-impl<N, E, D> DinoGraph<N, E, D>
+impl<N, E> EditableGraph for DinoGraph<N, E, Directed>
 where
-    Self: DinoGraphCommon,
+    Self: DinoGraphCommon<NodeId = DinoNodeId, EdgeId = DinoEdgeId>,
 {
-    fn insert_node(&mut self, id: DinoNodeId, weight: N) -> Result<DinoNodeId, DinoError> {
-        let expected = id;
-        let id = self.nodes.insert(Node::new(expected, weight));
+    type AddEdgeError = AddEdgeError;
+    type AddNodeError = Infallible;
+    type OwnedEdgeData = E;
+    type OwnedNodeData = N;
+    type RemoveEdgeError = EdgeNotFoundError;
+    type RemoveNodeError = NodeNotFoundError;
 
-        if id != expected {
-            // delete the node we just inserted
-            // we don't need to update the closures, since we haven't added the node to them yet
-            self.nodes.remove(id);
-
-            return Err(DinoError::InconsistentNodeId);
-        }
-
-        let node = self
-            .nodes
-            .get_mut(id)
-            .ok_or_else(|| DinoError::NodeNotFound)?;
-
-        // we do not need to set the node's id, since the assertion above guarantees that the id is
-        // correct
-        Ok(node.id)
+    fn add_node(&mut self, data: Self::OwnedNodeData) -> Result<Self::NodeId, Self::AddNodeError> {
+        Ok(self.nodes.insert_with_key(|id| Node::new(id, data)))
     }
 
-    fn next_edge_id(&self) -> DinoEdgeId {
-        self.edges.next_key()
-    }
-
-    fn insert_edge(
+    fn add_edge(
         &mut self,
-        id: DinoEdgeId,
-        weight: E,
-        source: DinoNodeId,
-        target: DinoNodeId,
-    ) -> Result<DinoEdgeId, DinoError> {
+        source: Self::NodeId,
+        target: Self::NodeId,
+        data: Self::OwnedEdgeData,
+    ) -> Result<Self::EdgeId, Self::AddEdgeError> {
         // TODO: option to disallow self-loops and parallel edges
+        if !self.nodes.contains_key(source) {
+            return Err(AddEdgeError::SourceNotFound);
+        } else if !self.nodes.contains_key(target) {
+            return Err(AddEdgeError::TargetNotFound);
+        }
 
         // undirected edges in the graph are stored in a canonical form, where the source node id is
         // always smaller than the target node id
-        let (source, target) = if Self::is_directed() {
-            (source, target)
-        } else if source > target {
-            (target, source)
-        } else {
-            (source, target)
-        };
+        let (source, target) = Self::sort_source_target(source, target);
 
-        let expected = id;
-        let id = self.edges.insert(DinoEdge {
-            id: expected,
-            data: weight,
+        let id = self.edges.insert_with_key(|id| DinoEdge {
+            id,
+            data,
             source,
             target,
         });
 
-        if id != expected {
-            // delete the edge we just inserted
-            // we don't need to update the closures, since we haven't added the edge to them yet
-            self.edges.remove(id);
-
-            return Err(DinoError::InconsistentEdgeId);
-        }
-
         let edge = self
             .edges
             .get_mut(id)
-            .ok_or_else(|| DinoError::EdgeNotFound)?;
-        // we do not need to set the node's id, since the assertion above guarantees that the id is
-        // correct
+            .expect("the edge was just inserted, so it should exist");
 
         Closures::create_edge(edge, &mut self.nodes);
 
         Ok(edge.id)
     }
 
-    fn remove_node(&mut self, id: DinoNodeId) -> Option<N> {
-        let node = self.nodes.remove(id)?;
+    fn remove_node(
+        &mut self,
+        id: Self::NodeId,
+    ) -> Result<Self::OwnedNodeData, Self::RemoveNodeError> {
+        let node = self.nodes.remove(id).ok_or_else(|| NodeNotFoundError {})?;
 
         for edge in node.closures.incident_edges() {
             if let Some(edge) = self.edges.remove(edge) {
@@ -527,13 +503,25 @@ where
 
         let (_, weight) = Closures::remove_node(node, &mut self.nodes);
 
-        Some(weight)
+        Ok(weight)
     }
 
-    fn remove_edge(&mut self, id: DinoEdgeId) -> Option<E> {
-        let edge = self.edges.remove(id)?;
+    fn remove_edge(
+        &mut self,
+        id: Self::EdgeId,
+    ) -> Result<Self::OwnedEdgeData, Self::RemoveEdgeError> {
+        let edge = self.edges.remove(id).ok_or_else(|| EdgeNotFoundError {})?;
         Closures::remove_edge(&edge, &mut self.nodes);
 
-        Some(edge.data)
+        Ok(edge.data)
+    }
+}
+
+impl<N, E, D> DinoGraph<N, E, D>
+where
+    Self: DinoGraphCommon,
+{
+    fn next_edge_id(&self) -> DinoEdgeId {
+        self.edges.next_key()
     }
 }

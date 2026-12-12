@@ -75,6 +75,15 @@ where
         K::from_id(EntryId::new(generation, index).expect("invalid entry id"))
     }
 
+    pub(crate) fn insert_with_key(&mut self, f: impl FnOnce(K) -> V) -> K {
+        let index = self.insert_index();
+        let generation = self.entries[index].generation;
+        let key = K::from_id(EntryId::new(generation, index).expect("invalid entry id"));
+
+        self.entries[index].insert(f(key));
+        key
+    }
+
     fn insert_with_generation(&mut self, value: V, generation: Generation) -> K {
         let index = self.insert_index();
 
