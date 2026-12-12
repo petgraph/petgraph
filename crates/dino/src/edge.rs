@@ -1,4 +1,4 @@
-use petgraph_core::id::Id;
+use petgraph_core::{edge::Edge, id::Id};
 
 use crate::{
     node::DinoNodeId,
@@ -27,29 +27,6 @@ impl core::fmt::Display for DinoEdgeId {
 
 impl Id for DinoEdgeId {}
 
-pub(crate) type EdgeSlab<T> = crate::slab::Slab<DinoEdgeId, Edge<T>>;
+pub(crate) type DinoEdge<T> = Edge<DinoEdgeId, T, DinoNodeId>;
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Edge<T> {
-    pub(crate) id: DinoEdgeId,
-    pub(crate) weight: T,
-
-    pub(crate) source: DinoNodeId,
-    pub(crate) target: DinoNodeId,
-}
-
-impl<T> Edge<T> {
-    pub(crate) const fn new(
-        id: DinoEdgeId,
-        weight: T,
-        source: DinoNodeId,
-        target: DinoNodeId,
-    ) -> Self {
-        Self {
-            id,
-            weight,
-            source,
-            target,
-        }
-    }
-}
+pub(crate) type EdgeSlab<T> = crate::slab::Slab<DinoEdgeId, DinoEdge<T>>;

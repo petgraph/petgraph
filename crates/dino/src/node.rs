@@ -86,30 +86,30 @@ impl NodeClosures {
         self.incoming_edges.remove(&edge);
     }
 
-    pub(crate) fn outgoing_nodes(&self) -> NodeIdClosureIter {
+    pub(crate) fn outgoing_nodes(&self) -> NodeIdClosureIter<'_> {
         self.outgoing_nodes.iter().copied()
     }
 
-    pub(crate) fn incoming_nodes(&self) -> NodeIdClosureIter {
+    pub(crate) fn incoming_nodes(&self) -> NodeIdClosureIter<'_> {
         self.incoming_nodes.iter().copied()
     }
 
-    pub(crate) fn neighbours(&self) -> NeighbourIterator {
+    pub(crate) fn neighbours(&self) -> NeighbourIterator<'_> {
         NeighbourIterator::new(
             self.outgoing_nodes.iter().copied(),
             self.incoming_nodes.iter().copied(),
         )
     }
 
-    pub(crate) fn outgoing_edges(&self) -> EdgeIdClosureIter {
+    pub(crate) fn outgoing_edges(&self) -> EdgeIdClosureIter<'_> {
         self.outgoing_edges.iter().copied()
     }
 
-    pub(crate) fn incoming_edges(&self) -> EdgeIdClosureIter {
+    pub(crate) fn incoming_edges(&self) -> EdgeIdClosureIter<'_> {
         self.incoming_edges.iter().copied()
     }
 
-    pub(crate) fn incident_edges(&self) -> EdgeIterator {
+    pub(crate) fn incident_edges(&self) -> EdgeIterator<'_> {
         EdgeIterator::new(
             self.outgoing_edges.iter().copied(),
             self.incoming_edges.iter().copied(),

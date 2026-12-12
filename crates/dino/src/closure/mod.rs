@@ -3,7 +3,7 @@ mod unique_vec;
 pub(crate) use self::unique_vec::UniqueVec;
 use crate::{
     DinoNodeId,
-    edge::{Edge, EdgeSlab},
+    edge::{DinoEdge, EdgeSlab},
     node::{Node, NodeSlab},
 };
 
@@ -11,7 +11,7 @@ use crate::{
 pub(crate) struct Closures;
 
 impl Closures {
-    pub(crate) fn create_edge<T, U>(edge: &Edge<T>, nodes: &mut NodeSlab<U>) {
+    pub(crate) fn create_edge<T, U>(edge: &DinoEdge<T>, nodes: &mut NodeSlab<U>) {
         let source = edge.source;
         let target = edge.target;
 
@@ -26,7 +26,7 @@ impl Closures {
         }
     }
 
-    fn has_multiple_edges<T, U>(edge: &Edge<T>, nodes: &NodeSlab<U>) -> bool {
+    fn has_multiple_edges<T, U>(edge: &DinoEdge<T>, nodes: &NodeSlab<U>) -> bool {
         let source = edge.source;
         let target = edge.target;
 
@@ -48,7 +48,7 @@ impl Closures {
         }
     }
 
-    pub(crate) fn remove_edge<T, U>(edge: &Edge<T>, nodes: &mut NodeSlab<U>) {
+    pub(crate) fn remove_edge<T, U>(edge: &DinoEdge<T>, nodes: &mut NodeSlab<U>) {
         let has_multiple = Self::has_multiple_edges(edge, nodes);
 
         if let Some(source) = nodes.get_mut(edge.source) {

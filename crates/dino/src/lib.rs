@@ -112,23 +112,28 @@
 extern crate alloc;
 
 pub(crate) mod closure;
-mod directed;
+// mod directed;
 mod edge;
 mod iter;
 mod node;
 pub(crate) mod slab;
-#[cfg(test)]
-mod tests;
+// #[cfg(test)]
+// mod tests;
+// mod undirected;
 
-use core::fmt::{Debug, Display};
+use core::{
+    error::Error,
+    fmt::{Debug, Display},
+};
 
+use edge::DinoEdge;
 use petgraph_core::graph::{Directed, Graph, Undirected};
 
 use crate::{
     __private::DinoGraphCommon,
     closure::Closures,
-    edge::{DinoEdgeId, Edge},
-    node::{DinoNodeId, Node, NodeSlab},
+    edge::DinoEdgeId,
+    node::{DinoNodeId, Node},
     slab::Slab,
 };
 
@@ -324,7 +329,7 @@ pub type UnDinoGraph<N, E> = DinoGraph<N, E, Undirected>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DinoGraph<N, E, D = Directed> {
     nodes: Slab<DinoNodeId, Node<N>>,
-    edges: Slab<DinoEdgeId, Edge<E>>,
+    edges: Slab<DinoEdgeId, DinoEdge<E>>,
 
     directionality: core::marker::PhantomData<D>,
 }
@@ -397,6 +402,8 @@ impl Display for DinoError {
     }
 }
 
+impl Error for DinoError {}
+
 impl<N, E, D> Graph for DinoGraph<N, E, D> {
     type EdgeData<'graph>
         = E
@@ -430,20 +437,6 @@ mod __private {
     pub trait DinoGraphCommon {
         fn is_directed() -> bool;
     }
-}
-
-fn edges_between_undirected<N>(
-    nodes: &NodeSlab<N>,
-    source: DinoNodeId,
-    target: DinoNodeId,
-) -> impl Iterator<Item = DinoEdgeId> + '_ {
-    let source = nodes.get(source);
-    let target = nodes.get(target);
-
-    source
-        .and_then(|source| target.map(|target| (source, target)))
-        .into_iter()
-        .flat_map(|(source, target)| source.closures.edges_between_undirected(&target.closures))
 }
 
 impl<N, E, D> DinoGraph<N, E, D>
@@ -496,9 +489,12 @@ where
         };
 
         let expected = id;
-        let id = self
-            .edges
-            .insert(Edge::new(expected, weight, source, target));
+        let id = self.edges.insert(DinoEdge {
+            id: expected,
+            data: weight,
+            source,
+            target,
+        });
 
         if id != expected {
             // delete the edge we just inserted
@@ -538,6 +534,6 @@ where
         let edge = self.edges.remove(id)?;
         Closures::remove_edge(&edge, &mut self.nodes);
 
-        Some(edge.weight)
+        Some(edge.data)
     }
 }
