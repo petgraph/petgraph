@@ -72,7 +72,7 @@
 //! let mut ungraph = DinoGraph::<(), (), Undirected>::new();
 //! // or:
 //! let mut ungraph = Graph::<DinoStorage<(), (), Undirected>>::new();
-//! 
+//!
 //!
 //! ### Inserting and removing nodes and edges
 //!
@@ -172,7 +172,6 @@ use crate::{
 /// let b = *graph.insert_node(Node).id();
 ///
 /// let ab = *graph.insert_edge(Edge, &a, &b).id();
-///
 pub type OldDinoGraph<N, E, D> = DinoGraph<N, E, D>;
 
 /// Alias for a directed [`Graph`] that uses [`DinoStorage`] as its backing storage.
@@ -208,7 +207,6 @@ pub type OldDinoGraph<N, E, D> = DinoGraph<N, E, D>;
 /// let b = *graph.insert_node(Node).id();
 ///
 /// let ab = *graph.insert_edge(Edge, &a, &b).id();
-///
 pub type DiDinoGraph<N, E> = DinoGraph<N, E, Directed>;
 
 /// Alias for an undirected [`Graph`] that uses [`DinoStorage`] as its backing storage.
@@ -244,7 +242,6 @@ pub type DiDinoGraph<N, E> = DinoGraph<N, E, Directed>;
 /// let b = *graph.insert_node(Node).id();
 ///
 /// let ab = *graph.insert_edge(Edge, &a, &b).id();
-///
 pub type UnDinoGraph<N, E> = DinoGraph<N, E, Undirected>;
 
 /// [`GraphStorage`] implementation that supports parallel edges and self-loops.
@@ -326,7 +323,6 @@ pub type UnDinoGraph<N, E> = DinoGraph<N, E, Undirected>;
 /// let b = *graph.insert_node(Node).id();
 ///
 /// let ab = *graph.insert_edge(Edge, &a, &b).id();
-///
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DinoGraph<N, E, D = Directed> {
     nodes: Slab<DinoNodeId, Node<N>>,
@@ -340,12 +336,11 @@ impl<N, E, D> DinoGraph<N, E, D> {
     ///
     /// # Example
     ///
-    /// 
+    ///
     /// use petgraph_core::edge::marker::Directed;
     /// use petgraph_dino::DinoStorage;
     ///
     /// let storage = DinoStorage::<(), (), Directed>::new();
-    /// 
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -493,7 +488,7 @@ where
         &mut self,
         id: Self::NodeId,
     ) -> Result<Self::OwnedNodeData, Self::RemoveNodeError> {
-        let node = self.nodes.remove(id).ok_or_else(|| NodeNotFoundError {})?;
+        let node = self.nodes.remove(id).ok_or(NodeNotFoundError {})?;
 
         for edge in node.closures.incident_edges() {
             if let Some(edge) = self.edges.remove(edge) {
@@ -510,7 +505,7 @@ where
         &mut self,
         id: Self::EdgeId,
     ) -> Result<Self::OwnedEdgeData, Self::RemoveEdgeError> {
-        let edge = self.edges.remove(id).ok_or_else(|| EdgeNotFoundError {})?;
+        let edge = self.edges.remove(id).ok_or(EdgeNotFoundError {})?;
         Closures::remove_edge(&edge, &mut self.nodes);
 
         Ok(edge.data)
