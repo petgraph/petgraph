@@ -511,12 +511,3 @@ where
         Ok(edge.data)
     }
 }
-
-impl<N, E, D> DinoGraph<N, E, D>
-where
-    Self: DinoGraphCommon,
-{
-    fn next_edge_id(&self) -> DinoEdgeId {
-        self.edges.next_key()
-    }
-}

@@ -258,29 +258,20 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
     // Adjacency
     #[inline]
     fn predecessors(&self, node: Self::NodeId) -> impl Iterator<Item = Self::NodeId> {
-        self.nodes
-            .get(node)
-            .map(|n| n.closures.incoming_nodes())
-            .into_iter()
-            .flatten()
+        self.incoming_edges(node).map(|edge| edge.source)
     }
 
     #[inline]
     fn successors(&self, node: Self::NodeId) -> impl Iterator<Item = Self::NodeId> {
-        self.nodes
-            .get(node)
-            .map(|n| n.closures.outgoing_nodes())
-            .into_iter()
-            .flatten()
+        self.outgoing_edges(node).map(|edge| edge.target)
     }
 
     #[inline]
     fn adjacencies(&self, node: Self::NodeId) -> impl Iterator<Item = Self::NodeId> {
-        self.nodes
-            .get(node)
-            .map(|n| n.closures.neighbours())
-            .into_iter()
-            .flatten()
+        self.predecessors(node).chain(
+            self.successors(node)
+                .filter(move |&successor| successor != node),
+        )
     }
 
     // Edges between nodes
@@ -310,8 +301,10 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
         lhs: Self::NodeId,
         rhs: Self::NodeId,
     ) -> impl Iterator<Item = EdgeRef<'_, Self>> {
-        self.edges_between(lhs, rhs)
-            .chain(self.edges_between(rhs, lhs))
+        self.edges_between(lhs, rhs).chain(
+            self.edges_between(rhs, lhs)
+                .filter(move |edge| edge.source != edge.target),
+        )
     }
 
     #[inline]
@@ -393,9 +386,13 @@ impl<N, E> DirectedGraph for DinoGraph<N, E, Directed> {
 
 #[cfg(test)]
 mod tests {
-    use petgraph_core::test_directed_graph;
+    use petgraph_core::{
+        test_directed_graph, test_directed_graph_parallel_edges, test_directed_graph_self_loops,
+    };
 
     use super::*;
 
     test_directed_graph!(DinoGraph::<(), (), Directed>::new,);
+    test_directed_graph_self_loops!(DinoGraph::<(), (), Directed>::new,);
+    test_directed_graph_parallel_edges!(DinoGraph::<(), (), Directed>::new,);
 }
