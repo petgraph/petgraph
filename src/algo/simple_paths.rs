@@ -218,13 +218,8 @@ where
     TargetColl: FromIterator<G::NodeId>,
     S: BuildHasher + Default,
 {
-    let max_nodes = if let Some(l) = max_intermediate_nodes {
-        l + 2
-    } else {
-        graph.node_count()
-    };
-
-    let min_nodes = min_intermediate_nodes + 2;
+    let max_intermediate_nodes =
+        max_intermediate_nodes.unwrap_or_else(|| graph.node_count().saturating_sub(2));
 
     // list of visited nodes
     let mut visited: IndexSet<G::NodeId, S> = IndexSet::from_iter(Some(from));
@@ -239,11 +234,12 @@ where
                     continue;
                 }
 
-                let current_nodes = visited.len();
+                // visited includes the source, but not the candidate endpoint.
+                let intermediate_nodes = visited.len() - 1;
                 let mut valid_path: Option<TargetColl> = None;
 
                 // Check if we've reached a target node
-                if to.contains(&child) && (current_nodes + 1) >= min_nodes {
+                if to.contains(&child) && intermediate_nodes >= min_intermediate_nodes {
                     valid_path = Some(
                         visited
                             .iter()
@@ -254,7 +250,7 @@ where
                 }
 
                 // Expand the search only if within max length and unexplored target nodes remain
-                if (current_nodes < max_nodes)
+                if intermediate_nodes < max_intermediate_nodes
                     && to.iter().any(|n| *n != child && !visited.contains(n))
                 {
                     visited.insert(child);
@@ -415,6 +411,23 @@ mod test {
                 .collect();
         let expected: HashSet<Vec<_>> = HashSet::from_iter([vec![0, 1, 2, 3], vec![0, 1, 2, 4]]);
         assert_eq!(paths, expected);
+    }
+
+    #[test]
+    fn test_multi_target_paths_stop_at_cutoff() {
+        let graph = DiGraph::<i32, ()>::from_edges([(0, 1), (1, 2), (2, 3)]);
+        let targets = HashSet::from_iter([1.into(), 2.into(), 3.into()]);
+        let paths = |min, max| {
+            all_simple_paths_multi::<Vec<_>, _, RandomState>(&graph, 0.into(), &targets, min, max)
+                .map(|path| path.into_iter().map(|n| n.index()).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(paths(0, Some(0)), vec![vec![0, 1]]);
+        assert_eq!(paths(1, Some(1)), vec![vec![0, 1, 2]]);
+        assert!(paths(2, Some(1)).is_empty());
+        assert!(paths(usize::MAX, None).is_empty());
+        assert_eq!(paths(2, Some(usize::MAX)), vec![vec![0, 1, 2, 3]]);
     }
 
     #[test]
