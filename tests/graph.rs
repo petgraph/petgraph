@@ -3291,3 +3291,14 @@ fn test_edges_connecting_iteration_order() {
         vec![edge_five, edge_four, edge_three, edge_two, edge_one, edge_zero]
     );
 }
+
+#[test]
+fn is_isomorphic_accepts_reversed_graph() {
+    use petgraph::algo::is_isomorphic;
+    use petgraph::visit::Reversed;
+
+    let graph = DiGraph::<(), ()>::from_edges([(0, 1)]);
+    let reversed = Reversed(&graph);
+
+    assert!(is_isomorphic(reversed, reversed));
+}

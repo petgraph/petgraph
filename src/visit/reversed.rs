@@ -173,6 +173,21 @@ macro_rules! access0 {
     };
 }
 
+impl<G> GetAdjacencyMatrix for Reversed<G>
+where
+    G: GetAdjacencyMatrix,
+{
+    type AdjMatrix = G::AdjMatrix;
+
+    fn adjacency_matrix(&self) -> Self::AdjMatrix {
+        self.0.adjacency_matrix()
+    }
+
+    fn is_adjacent(&self, matrix: &Self::AdjMatrix, a: Self::NodeId, b: Self::NodeId) -> bool {
+        self.0.is_adjacent(matrix, b, a)
+    }
+}
+
 NodeIndexable! {delegate_impl [[G], G, Reversed<G>, access0]}
 NodeCompactIndexable! {delegate_impl [[G], G, Reversed<G>, access0]}
 IntoNodeIdentifiers! {delegate_impl [[G], G, Reversed<G>, access0]}
@@ -181,4 +196,3 @@ GraphProp! {delegate_impl [[G], G, Reversed<G>, access0]}
 NodeCount! {delegate_impl [[G], G, Reversed<G>, access0]}
 EdgeCount! {delegate_impl [[G], G, Reversed<G>, access0]}
 EdgeIndexable! {delegate_impl [[G], G, Reversed<G>, access0]}
-GetAdjacencyMatrix! {delegate_impl [[G], G, Reversed<G>, access0]}
