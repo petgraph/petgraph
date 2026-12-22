@@ -308,6 +308,25 @@ fn floyd_warshall_negative_self_loop() {
         Err(NegativeCycle(()))
     );
 }
+
+#[test]
+fn floyd_warshall_positive_self_loop() {
+    let mut graph = Graph::<(), i32>::new();
+    let node = graph.add_node(());
+    graph.add_edge(node, node, 5);
+
+    let dist = floyd_warshall(&graph, |edge| *edge.weight()).unwrap();
+    assert_eq!(dist[&(node, node)], 0);
+    let (dist, _) = floyd_warshall_path(&graph, |edge| *edge.weight()).unwrap();
+    assert_eq!(dist[&(node, node)], 0);
+
+    let graph = graph.into_edge_type::<Undirected>();
+    let dist = floyd_warshall(&graph, |edge| *edge.weight()).unwrap();
+    assert_eq!(dist[&(node, node)], 0);
+    let (dist, _) = floyd_warshall_path(&graph, |edge| *edge.weight()).unwrap();
+    assert_eq!(dist[&(node, node)], 0);
+}
+
 #[test]
 fn floyd_warshall_multiple_edges() {
     let mut graph: Graph<(), i32, Directed> = Graph::new();
