@@ -1,4 +1,4 @@
-use petgraph::algo::floyd_warshall;
+use petgraph::algo::{floyd_warshall, floyd_warshall::floyd_warshall_path, NegativeCycle};
 use petgraph::{prelude::*, Directed, Graph, Undirected};
 use std::collections::HashMap;
 
@@ -281,6 +281,50 @@ fn floyd_warshall_negative_cycle() {
     });
 
     assert!(res.is_err());
+}
+
+#[test]
+fn floyd_warshall_negative_self_loop() {
+    let mut graph = Graph::<(), i32>::new();
+    let node = graph.add_node(());
+    graph.add_edge(node, node, -1);
+
+    assert_eq!(
+        floyd_warshall(&graph, |edge| *edge.weight()),
+        Err(NegativeCycle(()))
+    );
+    assert_eq!(
+        floyd_warshall_path(&graph, |edge| *edge.weight()),
+        Err(NegativeCycle(()))
+    );
+
+    let graph = graph.into_edge_type::<Undirected>();
+    assert_eq!(
+        floyd_warshall(&graph, |edge| *edge.weight()),
+        Err(NegativeCycle(()))
+    );
+    assert_eq!(
+        floyd_warshall_path(&graph, |edge| *edge.weight()),
+        Err(NegativeCycle(()))
+    );
+}
+
+#[test]
+fn floyd_warshall_positive_self_loop() {
+    let mut graph = Graph::<(), i32>::new();
+    let node = graph.add_node(());
+    graph.add_edge(node, node, 5);
+
+    let dist = floyd_warshall(&graph, |edge| *edge.weight()).unwrap();
+    assert_eq!(dist[&(node, node)], 0);
+    let (dist, _) = floyd_warshall_path(&graph, |edge| *edge.weight()).unwrap();
+    assert_eq!(dist[&(node, node)], 0);
+
+    let graph = graph.into_edge_type::<Undirected>();
+    let dist = floyd_warshall(&graph, |edge| *edge.weight()).unwrap();
+    assert_eq!(dist[&(node, node)], 0);
+    let (dist, _) = floyd_warshall_path(&graph, |edge| *edge.weight()).unwrap();
+    assert_eq!(dist[&(node, node)], 0);
 }
 
 #[test]
