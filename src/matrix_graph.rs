@@ -1364,27 +1364,31 @@ fn extend_flat_square_matrix<T: Default>(
         new_node_capacity
     } else {
         const MIN_CAPACITY: usize = 4;
-        cmp::max(new_node_capacity.next_power_of_two(), MIN_CAPACITY)
+        cmp::max(
+            new_node_capacity
+                .checked_next_power_of_two()
+                .expect("node capacity overflow"),
+            MIN_CAPACITY,
+        )
     };
 
     // Optimization: when resizing the matrix this way we skip the first few grows to make
     // small matrices a bit faster to work with.
 
-    ensure_len(node_adjacencies, new_node_capacity.pow(2));
+    let total_len = new_node_capacity
+        .checked_pow(2)
+        .expect("adjacency matrix capacity overflow");
+    ensure_len(node_adjacencies, total_len);
     for c in (1..old_node_capacity).rev() {
         let pos = c * old_node_capacity;
-        let new_pos = c * new_node_capacity;
+        let new_pos = c
+            .checked_mul(new_node_capacity)
+            .expect("adjacency matrix offset overflow");
         // Move the slices directly if they do not overlap with their new position
         if pos + old_node_capacity <= new_pos {
-            debug_assert!(pos + old_node_capacity < node_adjacencies.len());
-            debug_assert!(new_pos + old_node_capacity < node_adjacencies.len());
-            let ptr = node_adjacencies.as_mut_ptr();
-            // SAFETY: pos + old_node_capacity <= new_pos, so this won't overlap
-            unsafe {
-                let old = ptr.add(pos);
-                let new = ptr.add(new_pos);
-                core::ptr::swap_nonoverlapping(old, new, old_node_capacity);
-            }
+            let (old_part, new_part) = node_adjacencies.split_at_mut(new_pos);
+            old_part[pos..pos + old_node_capacity]
+                .swap_with_slice(&mut new_part[..old_node_capacity]);
         } else {
             for i in (0..old_node_capacity).rev() {
                 node_adjacencies.swap(pos + i, new_pos + i);
@@ -2615,5 +2619,32 @@ mod tests {
             assert_eq!(graph.try_add_node(()), Ok(i.into()));
         }
         assert_eq!(graph.try_add_node(()), Err(MatrixError::NodeIxLimit));
+    }
+
+    #[test]
+    #[should_panic(expected = "node capacity overflow")]
+    fn test_extend_flat_square_matrix_next_pow2_overflow() {
+        let mut adj = vec![0u8; 16];
+        extend_flat_square_matrix(&mut adj, 4, usize::MAX, false);
+    }
+
+    #[test]
+    #[should_panic(expected = "adjacency matrix capacity overflow")]
+    fn test_extend_flat_square_matrix_square_overflow() {
+        let mut adj = vec![0u8; 16];
+        let half_bits = usize::BITS / 2;
+        extend_flat_square_matrix(&mut adj, 4, (1usize << (half_bits - 1)) + 1, false);
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    #[should_panic(expected = "adjacency matrix capacity overflow")]
+    fn test_add_or_update_edge_capacity_overflow_no_ub() {
+        let mut graph = MatrixGraph::<(), (), RandomState, Directed, Option<()>, u32>::default();
+        let a = graph.add_node(());
+        let b = graph.add_node(());
+        graph.add_edge(a, b, ());
+        let far = NodeIndex::<u32>::new(1 << 31);
+        let _ = graph.add_or_update_edge(a, far, ());
     }
 }
