@@ -806,8 +806,8 @@ impl<N, E, S: BuildHasher, Null: Nullable<Wrapped = E>, Ix: IndexType>
 
     /// Return an iterator of all edges of `a`, in the specified direction.
     ///
-    /// - `Outgoing`: All edges from `a`.
-    /// - `Incoming`: All edges to `a`.
+    /// - `Outgoing`: All edges from `a`, with `a` being the source of each edge.
+    /// - `Incoming`: All edges to `a`, with `a` being the target of each edge.
     ///
     /// Produces an empty iterator if the node `a` doesn't exist.<br>
     /// Iterator element type is `(NodeIndex<Ix>, NodeIndex<Ix>, &E)`.
@@ -975,7 +975,13 @@ impl<Ty: EdgeType, Null: Nullable, Ix: IndexType> Iterator for Neighbors<'_, Ty,
     type Item = NodeIndex<Ix>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next().map(|(_, b, _)| b)
+        use self::NeighborIterDirection::*;
+
+        let (source, target, _) = self.0.next()?;
+        Some(match self.0.iter_direction {
+            Rows => source,
+            Columns => target,
+        })
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.0.size_hint()
@@ -1128,12 +1134,7 @@ impl<'a, Ty: EdgeType, Null: Nullable, Ix: IndexType> Iterator for Edges<'a, Ty,
 
             let p = to_linearized_matrix_position::<Ty>(row, column, self.node_capacity);
             if let Some(e) = self.node_adjacencies[p].as_ref() {
-                let (a, b) = match self.iter_direction {
-                    Rows => (column, row),
-                    Columns => (row, column),
-                };
-
-                return Some((NodeIndex::new(a), NodeIndex::new(b), e));
+                return Some((NodeIndex::new(row), NodeIndex::new(column), e));
             }
         }
     }
@@ -1799,6 +1800,8 @@ mod tests {
     use hashbrown::HashSet;
 
     use super::*;
+    use crate::algo::{bidirectional_dijkstra, dijkstra};
+    use crate::visit::{EdgeRef, Reversed};
     use crate::{Incoming, Outgoing};
     use std::collections::hash_map::RandomState;
 
@@ -2232,6 +2235,29 @@ mod tests {
         assert_eq!(g.edges_directed(node_index(4), Incoming).count(), 1);
         assert_eq!(g.edges_directed(node_index(5), Incoming).count(), 1);
         assert_eq!(g.edges_directed(node_index(6), Incoming).count(), 1);
+    }
+
+    #[test]
+    fn test_edges_directed_incoming_endpoints() {
+        let g: MatrixGraph<(), u32> = MatrixGraph::from_edges([(0, 1, 1), (1, 2, 1), (0, 2, 5)]);
+        let (a, b, c) = (node_index(0), node_index(1), node_index(2));
+
+        assert_eq!(
+            g.edges_directed(c, Incoming).into_vec(),
+            vec![(a, c, &5), (b, c, &1)]
+        );
+        assert_eq!(g.neighbors_directed(c, Incoming).into_vec(), vec![a, b]);
+    }
+
+    #[test]
+    fn test_algorithms_following_incoming_edges() {
+        let g: MatrixGraph<(), u32> = MatrixGraph::from_edges([(0, 1, 1), (1, 2, 1), (0, 2, 5)]);
+        let (a, b, c) = (node_index(0), node_index(1), node_index(2));
+
+        assert_eq!(bidirectional_dijkstra(&g, a, c, |e| *e.weight()), Some(2));
+
+        let costs = dijkstra(Reversed(&g), c, None, |e| *e.weight());
+        assert_eq!(costs, [(a, 2), (b, 1), (c, 0)].into_iter().collect());
     }
 
     #[test]
