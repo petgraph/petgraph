@@ -38,7 +38,11 @@ use crate::Incoming;
 /// during iteration. It may not necessarily visit added nodes or edges.
 #[derive(Clone, Debug)]
 pub struct Dfs<N, VM> {
-    /// The stack of nodes to visit
+    /// The stack of nodes to visit, with the next node at the end.
+    ///
+    /// After [`Dfs::new`], it contains only the start node. Nodes are marked as
+    /// discovered when popped, not when pushed, so the stack may contain
+    /// duplicates and already discovered nodes. [`Dfs::next`] skips these.
     pub stack: Vec<N>,
     /// The map of discovered nodes
     pub discovered: VM,
@@ -254,7 +258,11 @@ where
 /// during iteration. It may not necessarily visit added nodes or edges.
 #[derive(Clone)]
 pub struct Bfs<N, VM> {
-    /// The queue of nodes to visit
+    /// The queue of nodes to visit, with the next node at the front.
+    ///
+    /// After [`Bfs::new`], it contains only the start node. [`Bfs::next`] removes
+    /// the front node and appends its undiscovered neighbors to the back. Nodes
+    /// are marked as discovered when added, so each node is added at most once.
     pub stack: VecDeque<N>,
     /// The map of discovered nodes
     pub discovered: VM,
