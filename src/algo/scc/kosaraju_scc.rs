@@ -18,6 +18,11 @@ where
 ///
 /// This implementation is iterative and does two passes over the nodes.
 ///
+/// Prefer it over [`tarjan_scc`](crate::algo::tarjan_scc) for graphs with long
+/// paths, where the recursion of `tarjan_scc` can overflow the call stack.
+/// Otherwise, `tarjan_scc` is usually at least as fast, and clearly faster on
+/// dense graphs.
+///
 /// # Arguments
 /// * `g`: a directed or undirected graph.
 ///

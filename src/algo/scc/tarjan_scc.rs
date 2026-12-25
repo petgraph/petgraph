@@ -159,6 +159,12 @@ impl<N> TarjanScc<N> {
 /// [A Space-Efficient Algorithm for Finding Strongly Connected Components][2] by David J. Pierce,
 /// to provide a memory-efficient implementation of [Tarjan's algorithm][1].
 ///
+/// It is usually at least as fast as [`kosaraju_scc`](crate::algo::kosaraju_scc),
+/// and clearly faster on dense graphs. However, long paths in the graph can
+/// overflow the call stack. Prefer the iterative `kosaraju_scc` for such graphs.
+///
+/// To reuse the allocated buffers across several runs, use [`TarjanScc`].
+///
 /// # Arguments
 /// * `g`: a directed or undirected graph.
 ///
