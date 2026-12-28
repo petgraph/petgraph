@@ -1942,6 +1942,9 @@ where
     ///
     /// Note: The walker does not borrow from the graph, this is to allow mixing
     /// edge walking with mutating the graph's weights.
+    ///
+    /// Adding or removing nodes or edges can invalidate the walker: it may then
+    /// miss edges or return edges that are not incident to the origin node.
     pub fn detach(&self) -> WalkNeighbors<Ix> {
         WalkNeighbors {
             skip_start: self.skip_start,
