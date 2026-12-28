@@ -1304,3 +1304,56 @@ fn test_edges_connecting_iteration_order() {
         vec![edge_five, edge_four, edge_three, edge_two, edge_one, edge_zero]
     );
 }
+
+#[test]
+fn detached_walker_does_not_return_removed_edges() {
+    // https://github.com/petgraph/petgraph/issues/501
+    let mut gr = StableUnGraph::<(), ()>::default();
+    let a = gr.add_node(());
+    let b = gr.add_node(());
+    let c = gr.add_node(());
+    let ab = gr.add_edge(a, b, ());
+    let ac = gr.add_edge(a, c, ());
+    gr.add_edge(b, c, ());
+
+    let walker = gr.neighbors_undirected(a).detach();
+    gr.remove_edge(ab);
+    gr.remove_edge(ac);
+
+    assert_eq!(walker.clone().next(&gr), None);
+    assert_eq!(walker.clone().next_node(&gr), None);
+    assert_eq!(walker.clone().next_edge(&gr), None);
+}
+
+#[test]
+fn detached_walker_reaches_incoming_edges_after_removed_outgoing_edge() {
+    let mut gr = StableDiGraph::<(), ()>::default();
+    let a = gr.add_node(());
+    let b = gr.add_node(());
+    let c = gr.add_node(());
+    let ab = gr.add_edge(a, b, ());
+    let ca = gr.add_edge(c, a, ());
+
+    let mut walker = gr.neighbors_undirected(a).detach();
+    gr.remove_edge(ab);
+
+    assert_eq!(walker.next(&gr), Some((ca, c)));
+    assert_eq!(walker.next(&gr), None);
+}
+
+#[test]
+fn detached_walker_can_remove_each_edge_it_returns() {
+    let mut gr = StableDiGraph::<(), ()>::default();
+    let a = gr.add_node(());
+    let b = gr.add_node(());
+    let c = gr.add_node(());
+    gr.extend_with_edges([(a, b), (a, c), (b, a), (c, a)]);
+    let bc = gr.add_edge(b, c, ());
+
+    let mut walker = gr.neighbors_undirected(a).detach();
+    while let Some(edge) = walker.next_edge(&gr) {
+        assert!(gr.remove_edge(edge).is_some());
+    }
+
+    assert_eq!(gr.edge_indices().collect::<Vec<_>>(), [bc]);
+}

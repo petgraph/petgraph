@@ -2064,6 +2064,11 @@ where
     ///
     /// Note: The walker does not borrow from the graph, this is to allow mixing
     /// edge walking with mutating the graph's weights.
+    ///
+    /// Adding or removing nodes or edges can invalidate the walker: it may then
+    /// miss edges, or return edges that are not incident to the origin node if
+    /// the index of a removed edge has been reused. It never returns an edge
+    /// that is not in the graph.
     pub fn detach(&self) -> WalkNeighbors<Ix> {
         WalkNeighbors {
             inner: super::WalkNeighbors {
@@ -2160,6 +2165,13 @@ impl<Ix: IndexType> WalkNeighbors<Ix> {
         &mut self,
         g: &StableGraph<N, E, Ty, Ix>,
     ) -> Option<(EdgeIndex<Ix>, NodeIndex<Ix>)> {
+        // A removed edge is a link of the free list and not of the edge lists
+        // of its endpoints: following it would leave the node we are walking.
+        for next in &mut self.inner.next {
+            if matches!(g.g.edges.get(next.index()), Some(edge) if edge.weight.is_none()) {
+                *next = EdgeIndex::end();
+            }
+        }
         self.inner.next(&g.g)
     }
 
