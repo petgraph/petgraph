@@ -2289,6 +2289,14 @@ impl<N, E, Ty, Ix> Default for Graph<N, E, Ty, Ix> {
 }
 
 /// A `GraphIndex` is a node or edge index.
+///
+/// **Warning:** This trait is an internal implementation detail intended to be
+/// implemented only by [`NodeIndex`] and [`EdgeIndex`] within `petgraph` (which
+/// is why its methods are `#[doc(hidden)]`). Do **not** implement `GraphIndex`
+/// for external types: [`Graph::index_twice_mut`] and
+/// `StableGraph::index_twice_mut` rely on `GraphIndex` and `IndexMut` returning
+/// disjoint node or edge references for distinct indices. Custom implementations
+/// can cause undefined behavior.
 pub trait GraphIndex: Copy {
     #[doc(hidden)]
     fn index(&self) -> usize;
