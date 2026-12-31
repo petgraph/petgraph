@@ -8,6 +8,13 @@ struct NodeData {
     rootindex: Option<NonZeroUsize>,
 }
 
+struct VisitFrame<N, I> {
+    v: N,
+    v_index: usize,
+    neighbors: I,
+    is_local_root: bool,
+}
+
 /// A reusable state for computing the *strongly connected components* using [Tarjan's algorithm][1].
 ///
 /// [1]: https://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm
@@ -50,7 +57,7 @@ impl<N> TarjanScc<N> {
     ///
     /// For an undirected graph, the sccs are simply the connected components.
     ///
-    /// This implementation is recursive and does one pass over the nodes.
+    /// This implementation is iterative and does one pass over the nodes.
     pub fn run<G, F>(&mut self, g: G, mut f: F)
     where
         G: IntoNodeIdentifiers<NodeId = N> + IntoNeighbors<NodeId = N> + NodeIndexable<NodeId = N>,
@@ -61,73 +68,101 @@ impl<N> TarjanScc<N> {
         self.nodes
             .resize(g.node_bound(), NodeData { rootindex: None });
 
+        let mut call_stack = Vec::new();
         for n in g.node_identifiers() {
             let visited = self.nodes[g.to_index(n)].rootindex.is_some();
             if !visited {
-                self.visit(n, g, &mut f);
+                self.visit(n, g, &mut f, &mut call_stack);
             }
         }
 
         debug_assert!(self.stack.is_empty());
     }
 
-    fn visit<G, F>(&mut self, v: G::NodeId, g: G, f: &mut F)
-    where
+    fn visit<G, F>(
+        &mut self,
+        root: G::NodeId,
+        g: G,
+        f: &mut F,
+        call_stack: &mut Vec<VisitFrame<N, G::Neighbors>>,
+    ) where
         G: IntoNeighbors<NodeId = N> + NodeIndexable<NodeId = N>,
         F: FnMut(&[N]),
         N: Copy + PartialEq,
     {
-        macro_rules! node {
-            ($node:expr) => {
-                self.nodes[g.to_index($node)]
-            };
-        }
+        let root_idx = g.to_index(root);
+        debug_assert!(self.nodes[root_idx].rootindex.is_none());
 
-        let node_v = &mut node![v];
-        debug_assert!(node_v.rootindex.is_none());
-
-        let mut v_is_local_root = true;
-        let v_index = self.index;
-        node_v.rootindex = NonZeroUsize::new(v_index);
+        self.nodes[root_idx].rootindex = NonZeroUsize::new(self.index);
         self.index += 1;
+        call_stack.push(VisitFrame {
+            v: root,
+            v_index: root_idx,
+            neighbors: g.neighbors(root),
+            is_local_root: true,
+        });
 
-        for w in g.neighbors(v) {
-            if node![w].rootindex.is_none() {
-                self.visit(w, g, f);
-            }
-            if node![w].rootindex < node![v].rootindex {
-                node![v].rootindex = node![w].rootindex;
-                v_is_local_root = false
-            }
-        }
+        while let Some(frame) = call_stack.last_mut() {
+            if let Some(w) = frame.neighbors.next() {
+                let w_idx = g.to_index(w);
+                if self.nodes[w_idx].rootindex.is_none() {
+                    self.nodes[w_idx].rootindex = NonZeroUsize::new(self.index);
+                    self.index += 1;
+                    call_stack.push(VisitFrame {
+                        v: w,
+                        v_index: w_idx,
+                        neighbors: g.neighbors(w),
+                        is_local_root: true,
+                    });
+                    continue;
+                }
+                let v_idx = frame.v_index;
+                if self.nodes[w_idx].rootindex < self.nodes[v_idx].rootindex {
+                    self.nodes[v_idx].rootindex = self.nodes[w_idx].rootindex;
+                    frame.is_local_root = false;
+                }
+            } else {
+                let frame = call_stack.pop().unwrap();
+                let v = frame.v;
+                let v_idx = frame.v_index;
 
-        if v_is_local_root {
-            // Pop the stack and generate an SCC.
-            let mut indexadjustment = 1;
-            let c = NonZeroUsize::new(self.componentcount);
-            let nodes = &mut self.nodes;
-            let start = self
-                .stack
-                .iter()
-                .rposition(|&w| {
-                    if nodes[g.to_index(v)].rootindex > nodes[g.to_index(w)].rootindex {
-                        true
-                    } else {
-                        nodes[g.to_index(w)].rootindex = c;
-                        indexadjustment += 1;
-                        false
+                if frame.is_local_root {
+                    // Pop the stack and generate an SCC.
+                    let mut indexadjustment = 1;
+                    let c = NonZeroUsize::new(self.componentcount);
+                    let nodes = &mut self.nodes;
+                    let start = self
+                        .stack
+                        .iter()
+                        .rposition(|&w| {
+                            if nodes[v_idx].rootindex > nodes[g.to_index(w)].rootindex {
+                                true
+                            } else {
+                                nodes[g.to_index(w)].rootindex = c;
+                                indexadjustment += 1;
+                                false
+                            }
+                        })
+                        .map(|x| x + 1)
+                        .unwrap_or_default();
+                    nodes[v_idx].rootindex = c;
+                    self.stack.push(v); // Pushing the component root to the back right before getting rid of it is somewhat ugly, but it lets it be included in f.
+                    f(&self.stack[start..]);
+                    self.stack.truncate(start);
+                    self.index -= indexadjustment; // Backtrack index back to where it was before we ever encountered the component.
+                    self.componentcount -= 1;
+                } else {
+                    self.stack.push(v); // Stack is filled up when backtracking, unlike in Tarjans original algorithm.
+                }
+
+                if let Some(parent) = call_stack.last_mut() {
+                    let parent_idx = parent.v_index;
+                    if self.nodes[v_idx].rootindex < self.nodes[parent_idx].rootindex {
+                        self.nodes[parent_idx].rootindex = self.nodes[v_idx].rootindex;
+                        parent.is_local_root = false;
                     }
-                })
-                .map(|x| x + 1)
-                .unwrap_or_default();
-            nodes[g.to_index(v)].rootindex = c;
-            self.stack.push(v); // Pushing the component root to the back right before getting rid of it is somewhat ugly, but it lets it be included in f.
-            f(&self.stack[start..]);
-            self.stack.truncate(start);
-            self.index -= indexadjustment; // Backtrack index back to where it was before we ever encountered the component.
-            self.componentcount -= 1;
-        } else {
-            self.stack.push(v); // Stack is filled up when backtracking, unlike in Tarjans original algorithm.
+                }
+            }
         }
     }
 
@@ -155,7 +190,7 @@ impl<N> TarjanScc<N> {
 
 /// Compute the *strongly connected components* using [Tarjan's algorithm][1].
 ///
-/// This implementation is recursive and does one pass over the nodes. It is based on
+/// This implementation is iterative and does one pass over the nodes. It is based on
 /// [A Space-Efficient Algorithm for Finding Strongly Connected Components][2] by David J. Pierce,
 /// to provide a memory-efficient implementation of [Tarjan's algorithm][1].
 ///

@@ -1045,6 +1045,258 @@ fn tarjan_scc() {
 }
 
 #[test]
+#[cfg(not(miri))]
+fn tarjan_scc_deep_path() {
+    let n_nodes = 100_000u32;
+    let handle = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || {
+            let edges: Vec<(u32, u32)> = (0..n_nodes - 1).map(|i| (i, i + 1)).collect();
+            let gr = DiGraph::<(), ()>::from_edges(&edges);
+
+            let mut tarjan = petgraph::algo::TarjanScc::new();
+            let mut sccs = Vec::new();
+            tarjan.run(&gr, |scc| sccs.push(scc.to_vec()));
+
+            assert_eq!(sccs.len(), n_nodes as usize);
+            for (i, scc) in sccs.iter().enumerate() {
+                let expected = n((n_nodes as usize) - 1 - i);
+                assert_eq!(scc.as_slice(), &[expected]);
+                assert_eq!(tarjan.node_component_index(&gr, expected), i);
+            }
+        })
+        .expect("failed to spawn test thread");
+    handle.join().expect("tarjan_scc panicked or overflowed");
+}
+
+#[test]
+fn tarjan_scc_exact_order_matches_recursive() {
+    use core::num::NonZeroUsize;
+
+    fn recursive_tarjan<G>(g: G) -> (Vec<Vec<G::NodeId>>, Vec<usize>)
+    where
+        G: IntoNodeIdentifiers + IntoNeighbors + NodeIndexable + Copy,
+        G::NodeId: Copy + PartialEq,
+    {
+        struct State<N> {
+            index: usize,
+            componentcount: usize,
+            nodes: Vec<Option<NonZeroUsize>>,
+            stack: Vec<N>,
+        }
+
+        fn visit<G>(v: G::NodeId, g: G, st: &mut State<G::NodeId>, out: &mut Vec<Vec<G::NodeId>>)
+        where
+            G: IntoNeighbors + NodeIndexable + Copy,
+            G::NodeId: Copy + PartialEq,
+        {
+            let mut v_is_local_root = true;
+            st.nodes[g.to_index(v)] = NonZeroUsize::new(st.index);
+            st.index += 1;
+
+            for w in g.neighbors(v) {
+                if st.nodes[g.to_index(w)].is_none() {
+                    visit(w, g, st, out);
+                }
+                if st.nodes[g.to_index(w)] < st.nodes[g.to_index(v)] {
+                    st.nodes[g.to_index(v)] = st.nodes[g.to_index(w)];
+                    v_is_local_root = false;
+                }
+            }
+
+            if v_is_local_root {
+                let mut indexadjustment = 1;
+                let c = NonZeroUsize::new(st.componentcount);
+                let nodes = &mut st.nodes;
+                let start = st
+                    .stack
+                    .iter()
+                    .rposition(|&w| {
+                        if nodes[g.to_index(v)] > nodes[g.to_index(w)] {
+                            true
+                        } else {
+                            nodes[g.to_index(w)] = c;
+                            indexadjustment += 1;
+                            false
+                        }
+                    })
+                    .map(|x| x + 1)
+                    .unwrap_or_default();
+                nodes[g.to_index(v)] = c;
+                st.stack.push(v);
+                out.push(st.stack[start..].to_vec());
+                st.stack.truncate(start);
+                st.index -= indexadjustment;
+                st.componentcount -= 1;
+            } else {
+                st.stack.push(v);
+            }
+        }
+
+        let mut st = State {
+            index: 1,
+            componentcount: usize::MAX,
+            nodes: vec![None; g.node_bound()],
+            stack: Vec::new(),
+        };
+        let mut out = Vec::new();
+        for n in g.node_identifiers() {
+            if st.nodes[g.to_index(n)].is_none() {
+                visit(n, g, &mut st, &mut out);
+            }
+        }
+        let comp_indices = g
+            .node_identifiers()
+            .map(|n| usize::MAX - st.nodes[g.to_index(n)].unwrap().get())
+            .collect();
+        (out, comp_indices)
+    }
+
+    fn check_graph<G>(g: G, tarjan: &mut petgraph::algo::TarjanScc<G::NodeId>)
+    where
+        G: IntoNodeIdentifiers + IntoNeighbors + NodeIndexable + Copy,
+        G::NodeId: Copy + PartialEq + core::fmt::Debug,
+    {
+        let (expected_sccs, expected_comp_indices) = recursive_tarjan(g);
+        let mut actual_sccs = Vec::new();
+        tarjan.run(g, |scc| actual_sccs.push(scc.to_vec()));
+        assert_eq!(actual_sccs, expected_sccs);
+
+        // Reuse comparison: check node_component_index matches offset from first SCC index.
+        let base_idx = g
+            .node_identifiers()
+            .next()
+            .map(|node| tarjan.node_component_index(g, node) - expected_comp_indices[0]);
+        if let Some(base) = base_idx {
+            for (i, node) in g.node_identifiers().enumerate() {
+                assert_eq!(
+                    tarjan.node_component_index(g, node),
+                    base + expected_comp_indices[i]
+                );
+            }
+        }
+    }
+
+    // Empty graph
+    let empty: DiGraph<(), ()> = Graph::new();
+    let mut tarjan = petgraph::algo::TarjanScc::new();
+    check_graph(&empty, &mut tarjan);
+
+    // Single node and single node with self-loop
+    let mut single: DiGraph<(), ()> = Graph::new();
+    let s0 = single.add_node(());
+    check_graph(&single, &mut tarjan);
+    single.add_edge(s0, s0, ());
+    check_graph(&single, &mut tarjan);
+
+    // Directed chain, cycle, diamonds, disconnected, self-loops, parallel edges
+    let graphs: Vec<DiGraph<(), ()>> = vec![
+        Graph::from_edges([(0, 1), (1, 2), (2, 3), (3, 4)]),
+        Graph::from_edges([(0, 1), (1, 2), (2, 3), (3, 0)]),
+        Graph::from_edges([(0, 1), (0, 2), (1, 3), (2, 3)]),
+        Graph::from_edges([(0, 1), (0, 2), (1, 3), (2, 3), (3, 0)]),
+        Graph::from_edges([
+            (0, 1),
+            (1, 2),
+            (2, 0),
+            (1, 3),
+            (3, 4),
+            (4, 3),
+            (4, 5),
+            (5, 5),
+            (6, 7),
+            (7, 6),
+        ]),
+        // Parallel edges and repeated self-loops
+        Graph::from_edges([(0, 0), (0, 0), (0, 1), (0, 1), (1, 0), (1, 2), (2, 1)]),
+        // Complex overlapping SCCs
+        Graph::from_edges([
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (3, 1),
+            (2, 4),
+            (4, 5),
+            (5, 2),
+            (5, 6),
+            (6, 7),
+            (7, 8),
+            (8, 6),
+            (0, 9),
+        ]),
+    ];
+    for g in &graphs {
+        let mut fresh = petgraph::algo::TarjanScc::new();
+        check_graph(g, &mut fresh);
+        // Also verify reusing the same TarjanScc instance across runs.
+        check_graph(g, &mut tarjan);
+    }
+
+    // Disconnected isolated nodes + edges
+    let mut disconnected: DiGraph<(), ()> = Graph::new();
+    for _ in 0..8 {
+        disconnected.add_node(());
+    }
+    disconnected.add_edge(n(1), n(2), ());
+    disconnected.add_edge(n(2), n(1), ());
+    disconnected.add_edge(n(4), n(4), ());
+    disconnected.add_edge(n(5), n(6), ());
+    check_graph(&disconnected, &mut tarjan);
+
+    // Undirected graph with self-loops, parallel edges, and disconnected component
+    let mut undir: UnGraph<(), ()> = UnGraph::new_undirected();
+    for _ in 0..6 {
+        undir.add_node(());
+    }
+    undir.extend_with_edges([(0, 1), (1, 2), (2, 0), (1, 2), (3, 3), (4, 5)]);
+    check_graph(&undir, &mut tarjan);
+
+    // Exhaustive check on all directed graphs up to 3 vertices (including self-loops).
+    for num_nodes in 0usize..=3 {
+        let num_pairs = num_nodes * num_nodes;
+        let total_graphs = 1usize << num_pairs;
+        for mask in 0..total_graphs {
+            let mut g: DiGraph<(), ()> = Graph::with_capacity(num_nodes, num_pairs);
+            for _ in 0..num_nodes {
+                g.add_node(());
+            }
+            for u in 0..num_nodes {
+                for v in 0..num_nodes {
+                    if (mask & (1usize << (u * num_nodes + v))) != 0 {
+                        g.add_edge(n(u), n(v), ());
+                    }
+                }
+            }
+            let mut fresh = petgraph::algo::TarjanScc::new();
+            check_graph(&g, &mut fresh);
+        }
+    }
+
+    // Exhaustive check on all 65,536 directed graphs with 4 vertices (including self-loops).
+    #[cfg(not(miri))]
+    {
+        let num_nodes = 4usize;
+        let num_pairs = num_nodes * num_nodes;
+        let total_graphs = 1usize << num_pairs;
+        for mask in 0..total_graphs {
+            let mut g: DiGraph<(), ()> = Graph::with_capacity(num_nodes, num_pairs);
+            for _ in 0..num_nodes {
+                g.add_node(());
+            }
+            for u in 0..num_nodes {
+                for v in 0..num_nodes {
+                    if (mask & (1usize << (u * num_nodes + v))) != 0 {
+                        g.add_edge(n(u), n(v), ());
+                    }
+                }
+            }
+            let mut fresh = petgraph::algo::TarjanScc::new();
+            check_graph(&g, &mut fresh);
+        }
+    }
+}
+
+#[test]
 fn condensation() {
     let gr: Graph<(), ()> = Graph::from_edges([
         (6, 0),
